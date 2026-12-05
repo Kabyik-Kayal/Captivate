@@ -113,6 +113,15 @@ describe('checker', () => {
       expect(only(checkShow(empty, parsed.sourceMap), 'SCHEMA', 'error').length).toBeGreaterThan(0);
     });
 
+    it('LINE_LEN: sound text over two lines of the first locale limit', () => {
+      // First locale is bn-IN (28), so max is 56 graphemes.
+      const ds = run(OK + '~ ' + 'a '.repeat(30).trim() + '\n');
+      const l = only(ds, 'LINE_LEN', 'error');
+      expect(l).toHaveLength(1);
+      expect(l[0]!.message).toBe('sound text has 59 graphemes (max 56)');
+      expect(only(run(OK + '~ ' + 'a '.repeat(28).trim() + '\n'), 'LINE_LEN', 'error')).toHaveLength(0);
+    });
+
     it('TRACKS: missing locale', () => {
       const ds = run('@A\nen: hello\n@B\nbn: ক\nen: b\n');
       const t = only(ds, 'TRACKS', 'error');

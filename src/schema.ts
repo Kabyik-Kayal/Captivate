@@ -24,7 +24,9 @@ export const zoneSchema = z.enum(ZONES);
 export const deliverySchema = z.enum(DELIVERIES);
 
 export const trackSchema = z.object({
-  lines: z.array(z.string()),
+  lines: z
+    .array(z.string().refine((s) => s.trim().length > 0, 'line must not be blank'))
+    .min(1, 'at least one line is required'),
   draft: z.boolean().optional(),
 });
 

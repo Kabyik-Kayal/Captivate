@@ -98,6 +98,21 @@ describe('checker', () => {
       expect(ids[0]).toMatchObject({ cueId: 'C0042', message: 'duplicate cue id C0042' });
     });
 
+    it('SCHEMA: rejects blank track lines', () => {
+      const parsed = parseCue(HEAD + '\n' + OK);
+      const show = structuredClone(parsed.show);
+      show.cues.forEach((c) => {
+        if (c.type === 'dialogue') c.tracks['en-IN']!.lines = [''];
+      });
+      const ds = checkShow(show, parsed.sourceMap);
+      expect(only(ds, 'SCHEMA', 'error').length).toBeGreaterThan(0);
+      const empty = structuredClone(parsed.show);
+      empty.cues.forEach((c) => {
+        if (c.type === 'dialogue') c.tracks['en-IN']!.lines = [];
+      });
+      expect(only(checkShow(empty, parsed.sourceMap), 'SCHEMA', 'error').length).toBeGreaterThan(0);
+    });
+
     it('TRACKS: missing locale', () => {
       const ds = run('@A\nen: hello\n@B\nbn: ক\nen: b\n');
       const t = only(ds, 'TRACKS', 'error');

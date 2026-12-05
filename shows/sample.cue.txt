@@ -1,0 +1,28 @@
+# Sample text for testing the StageCaption tools.
+# It is not a quotation of any published play.
+
+title: Raktakarabi (excerpt)
+locales: bn-IN, en-IN
+
+cast:
+  NANDINI  #FFD166
+  RAJA     #64DFDF  "RAJA (behind screen)"
+  BISHU    #F4A6FF
+
+== Act 1, Scene 2
+
+@RAJA [OFFSTAGE_RIGHT] (low)
+bn: তুমি কি কেবলই আলো নিয়ে / খেলা করতে এসেছ, নন্দিনী?
+en: Have you come only to play / with light, Nandini?
+
+~ [OFFSTAGE_RIGHT] low brass hum beneath the voice
+
+@NANDINI [CENTER]
+bn: আমি তো খেলতে আসিনি।
+en: I did not come to play.
+
+@BISHU [LEFT] (whisper)
+bn: ও কথা বোলো না।
+en: Do not say that.
+
+! sudden 3-second silence

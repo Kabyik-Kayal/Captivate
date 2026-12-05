@@ -1,0 +1,14 @@
+# Deliberately failing fixture: unknown speaker, missing track, bad zone.
+title: Bad
+locales: bn-IN, en-IN
+
+cast:
+  A  #FFFFFF
+  B  #333333
+
+@A [UPSTAGE]
+bn: আমি যাব
+en: I will go
+
+@Z
+en: no Bangla here

@@ -66,6 +66,36 @@ describe('cli', () => {
     expect(r.out).toContain('test/fixtures/parse-error.cue.txt:6  PARSE  ');
   });
 
+  it('treats .json case-insensitively', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sc-'));
+    const lower = join(dir, 'x.json');
+    expect(cli('compile', 'shows/sample.cue.txt', '-o', lower).code).toBe(0);
+    const upper = join(dir, 'X.JSON');
+    writeFileSync(upper, readFileSync(lower, 'utf8'));
+    const r = cli('check', upper);
+    expect(r.code).toBe(0);
+  });
+
+  it('compile rejects a .json input with exit 2', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sc-'));
+    const json = join(dir, 'x.json');
+    expect(cli('compile', 'shows/sample.cue.txt', '-o', json).code).toBe(0);
+    for (const p of [json, join(dir, 'X.JSON')]) {
+      if (p !== json) writeFileSync(p, readFileSync(json, 'utf8'));
+      const r = cli('compile', p);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('compile takes a .cue.txt file; use check for .json');
+    }
+  });
+
+  it('compile names the default output x.cue.txt -> x.json', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sc-'));
+    const src = join(dir, 'x.cue.txt');
+    writeFileSync(src, readFileSync('shows/sample.cue.txt', 'utf8'));
+    expect(cli('compile', src).code).toBe(0);
+    expect(existsSync(join(dir, 'x.json'))).toBe(true);
+  });
+
   it('exits 2 on usage and IO errors', () => {
     expect(cli().code).toBe(2);
     expect(cli('frobnicate').code).toBe(2);

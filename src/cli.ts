@@ -26,8 +26,12 @@ interface Loaded {
   diagnostics: Diagnostic[];
 }
 
+function isJsonPath(path: string): boolean {
+  return path.toLowerCase().endsWith('.json');
+}
+
 function loadAndCheck(path: string, source: string): Loaded {
-  if (path.endsWith('.json')) {
+  if (isJsonPath(path)) {
     let data: unknown;
     try {
       data = JSON.parse(source);
@@ -93,6 +97,10 @@ export function main(argv: string[], io: Io): number {
     }
     if (input === undefined) {
       io.err(USAGE);
+      return 2;
+    }
+    if (isJsonPath(input)) {
+      io.err('compile takes a .cue.txt file; use check for .json\n');
       return 2;
     }
     const source = readInput(input, io);

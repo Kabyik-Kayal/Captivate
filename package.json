@@ -1,0 +1,26 @@
+{
+  "name": "stagecaption",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StageCaption: cue script compiler and checker for live theatre captions",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "tsx src/cli.ts check",
+    "compile": "tsx src/cli.ts compile"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

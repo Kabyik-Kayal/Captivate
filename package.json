@@ -15,13 +15,15 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "tsx src/bin.ts check",
-    "compile": "tsx src/bin.ts compile"
+    "compile": "tsx src/bin.ts compile",
+    "author": "node tools/author.mjs"
   },
   "dependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "mammoth": "^1.13.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

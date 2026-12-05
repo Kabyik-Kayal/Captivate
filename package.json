@@ -7,12 +7,15 @@
   "engines": {
     "node": ">=22"
   },
+  "bin": {
+    "captivate": "dist/bin.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "tsx src/cli.ts check",
-    "compile": "tsx src/cli.ts compile"
+    "check": "tsx src/bin.ts check",
+    "compile": "tsx src/bin.ts compile"
   },
   "dependencies": {
     "zod": "^4.6.7"

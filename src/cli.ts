@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { checkShow } from './check/index.js';
 import type { Diagnostic, SourceMap } from './diagnostics.js';
 import { parseCue } from './format/parse-cue.js';
@@ -114,11 +113,4 @@ export function main(argv: string[], io: Io): number {
 
   io.err(USAGE);
   return 2;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = main(process.argv.slice(2), {
-    out: (s) => process.stdout.write(s),
-    err: (s) => process.stderr.write(s),
-  });
 }

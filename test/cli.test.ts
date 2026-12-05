@@ -2,16 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 function cli(...args: string[]) {
-  const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], {
+  const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/bin.ts', ...args], {
     encoding: 'utf8',
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
 describe('cli', () => {
+  it('does not fail open when the entry path differs in form (drive-letter case)', () => {
+    const abs = resolve('src/bin.ts');
+    const flipped = abs.replace(/^([A-Za-z]):/, (_, d: string) => d.toLowerCase() + ':');
+    const r = spawnSync(process.execPath, ['--import', 'tsx', flipped, 'check', 'test/fixtures/bad.cue.txt'], {
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(1);
+  });
+
   it('check exits 0 on the sample', () => {
     const r = cli('check', 'shows/sample.cue.txt');
     expect(r.code).toBe(0);

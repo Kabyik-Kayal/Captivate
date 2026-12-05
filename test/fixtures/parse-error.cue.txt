@@ -1,0 +1,6 @@
+title: Broken
+locales: en-IN
+
+@A
+en: fine
+xx: undeclared language

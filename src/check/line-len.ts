@@ -26,7 +26,7 @@ export const checkLineLen: Rule = (show) => {
           rule: 'LINE_LEN',
           severity: 'error',
           cueId: cue.id,
-          message: `sound text has ${n} graphemes (max ${textMax})`,
+          message: `${cue.type} text has ${n} graphemes (max ${textMax})`,
         });
       }
       continue;

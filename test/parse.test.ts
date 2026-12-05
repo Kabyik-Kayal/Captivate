@@ -12,7 +12,7 @@ describe('parseCue', () => {
   it('parses the sample show', () => {
     const r = parseCue(readFileSync('shows/sample.cue.txt', 'utf8'));
     expect(r.diagnostics).toEqual([]);
-    expect(r.show.production.title).toBe('Raktakarabi (excerpt)');
+    expect(r.show.production.title).toBe('Sample show');
     expect(r.show.cues.map((c) => c.id)).toEqual(['C0001', 'C0002', 'C0003', 'C0004', 'C0005']);
   });
 

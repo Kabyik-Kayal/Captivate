@@ -1,7 +1,7 @@
 # Sample text for testing the Captivate tools.
 # It is not a quotation of any published play.
 
-title: Raktakarabi (excerpt)
+title: Sample show
 locales: bn-IN, en-IN
 
 cast:

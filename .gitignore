@@ -1,0 +1,27 @@
+# Project docs (kept local)
+docs/
+
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Raw source scripts (may be unreleased / copyrighted)
+scripts/
+
+# Runtime state
+state.json
+timings.json
+review_flags.md
+
+# Environment and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

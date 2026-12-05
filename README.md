@@ -1,6 +1,6 @@
-# StageCaption
+# Captivate
 
-Accessible, multilingual surtitles for Indian theatre. StageCaption is a Deaf-first caption compiler and offline showtime system for live plays. It lets a regional-language play reach audiences who don't speak the language, and Deaf and hard-of-hearing (D/HoH) audiences, at every show. It turns a rehearsal script into checked, expressive captions, then runs them at every performance on a laptop, a TV or projector, and (optionally) audience phones over local Wi-Fi. No internet and no app install needed.
+Accessible, multilingual surtitles for live theatre. Captivate is a Deaf-first caption compiler and offline showtime system for live plays. It lets a play reach audiences who don't speak its language, and Deaf and hard-of-hearing (D/HoH) audiences, at every show. It turns a rehearsal script into checked, expressive captions, then runs them at every performance on a laptop, a TV or projector, and (optionally) audience phones over local Wi-Fi. No internet and no app install needed.
 
 ## Status
 

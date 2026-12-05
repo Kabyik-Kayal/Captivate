@@ -13,11 +13,14 @@ export const checkCps: Rule = (show) => {
       const cps = total / cue.durationSec;
       const { cps: max } = limitsFor(locale).limits;
       if (cps > max) {
+        const estimated = cue.durationSource === 'estimate';
         out.push({
           rule: 'CPS',
-          severity: 'error',
+          severity: estimated ? 'warn' : 'error',
           cueId: cue.id,
-          message: `${locale} reads at ${cps.toFixed(1)} graphemes/s (${total} in ${cue.durationSec}s; max ${max})`,
+          message:
+            `${locale} reads at ${cps.toFixed(1)} graphemes/s (${total} in ${cue.durationSec}s; max ${max})` +
+            (estimated ? ' (estimated duration; confirm with rehearsal timings)' : ''),
         });
       }
     }

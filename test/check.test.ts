@@ -125,13 +125,27 @@ describe('checker', () => {
       expect(only(ds, 'LINE_LEN', 'error')[0]!.message).toContain('bn-IN');
     });
 
-    it('CPS: too many graphemes for the estimated duration', () => {
-      // 1 word of 40 chars => 1.2 s estimate => 33 cps
+    it('CPS: too many graphemes for a rehearsal duration is an error', () => {
+      // 1 word of 40 chars in 1.2 s => 33 cps
       const word = 'x'.repeat(40);
-      const ds = run(`@A\nbn: ক\nen: ${word}\n`);
+      const parsed = parseCue(`${HEAD}\n@A\nbn: ক\nen: ${word}\n`);
+      expect(parsed.diagnostics).toEqual([]);
+      for (const cue of parsed.show.cues) cue.durationSource = 'rehearsal';
+      const ds = checkShow(parsed.show, parsed.sourceMap);
       const c = only(ds, 'CPS', 'error');
       expect(c).toHaveLength(1);
       expect(c[0]!.message).toContain('en-IN');
+      expect(c[0]!.message).not.toContain('estimated duration');
+    });
+
+    it('CPS: an estimated duration only warns', () => {
+      const word = 'x'.repeat(40);
+      const ds = run(`@A\nbn: ক\nen: ${word}\n`);
+      expect(only(ds, 'CPS', 'error')).toHaveLength(0);
+      const w = only(ds, 'CPS', 'warn');
+      expect(w).toHaveLength(1);
+      expect(w[0]!.message).toContain('en-IN');
+      expect(w[0]!.message.endsWith(' (estimated duration; confirm with rehearsal timings)')).toBe(true);
     });
 
     it('CONTRAST: colour too dark against black', () => {

@@ -73,6 +73,13 @@ describe('checker', () => {
       expect(ds.filter((d) => d.severity === 'error').length).toBeGreaterThan(0);
     });
 
+    it('CAST: prototype-chain names are not cast members', () => {
+      const ds = run(OK + '@toString\nbn: ক\nen: z\n');
+      const c = only(ds, 'CAST', 'error');
+      expect(c).toHaveLength(1);
+      expect(c[0]).toMatchObject({ cueId: 'C0003' });
+    });
+
     it('TRACKS: missing locale', () => {
       const ds = run('@A\nen: hello\n@B\nbn: ক\nen: b\n');
       const t = only(ds, 'TRACKS', 'error');

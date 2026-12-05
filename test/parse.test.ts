@@ -148,6 +148,12 @@ describe('parseCue', () => {
       expect(errorsOf('== \n')[0]).toMatchObject({ line: 7 });
     });
 
+    it('accepts a cast member named like an Object.prototype key', () => {
+      const r = parseCue('title: T\nlocales: en\ncast:\n  constructor #FFFFFF\n\n@constructor\nen: x\n');
+      expect(r.diagnostics).toEqual([]);
+      expect(Object.keys(r.show.production.cast)).toEqual(['constructor']);
+    });
+
     it('rejects missing title and locales', () => {
       const errs = parseCue('@A\nen: x\n').diagnostics;
       const msgs = errs.map((d) => d.message).join('|');

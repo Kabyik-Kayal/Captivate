@@ -83,7 +83,7 @@ export function parseCue(source: string): ParseResult {
           err(lineNo, `invalid cast colour "${color}"; expected #RRGGBB`);
           return;
         }
-        if (cast[name]) {
+        if (Object.hasOwn(cast, name)) {
           err(lineNo, `duplicate cast member ${name}`);
           return;
         }
@@ -204,7 +204,7 @@ export function parseCue(source: string): ParseResult {
         err(lineNo, `language "${lang}" is ambiguous; use the full locale (${locales.join(', ')})`);
         return;
       }
-      if (current.tracks[locale]) {
+      if (Object.hasOwn(current.tracks, locale)) {
         err(lineNo, `duplicate ${locale} track in cue ${current.id}`);
         return;
       }

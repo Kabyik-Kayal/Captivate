@@ -10,7 +10,7 @@ export const checkContrast: Rule = (show, map) => {
   for (const [name, member] of Object.entries(show.production.cast)) {
     const ratio = contrastOnBlack(member.color);
     if (ratio < MIN_CONTRAST) {
-      const line = map.cast[name];
+      const line = Object.hasOwn(map.cast, name) ? map.cast[name] : undefined;
       out.push({
         rule: 'CONTRAST',
         severity: 'error',

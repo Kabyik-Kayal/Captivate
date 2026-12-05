@@ -14,7 +14,7 @@ export const checkDistinct: Rule = (show, map) => {
       const [nameB, b] = entries[j]!;
       const de = deltaE76(a.color, b.color);
       if (de < MIN_DELTA_E) {
-        const line = map.cast[nameB];
+        const line = Object.hasOwn(map.cast, nameB) ? map.cast[nameB] : undefined;
         out.push({
           rule: 'DISTINCT',
           severity: 'warn',

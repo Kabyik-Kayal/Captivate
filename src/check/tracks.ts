@@ -8,7 +8,7 @@ export const checkTracks: Rule = (show) => {
   for (const cue of show.cues) {
     if (cue.type !== 'dialogue') continue;
     for (const locale of declared) {
-      const track = cue.tracks[locale];
+      const track = Object.hasOwn(cue.tracks, locale) ? cue.tracks[locale] : undefined;
       if (!track || track.lines.length === 0) {
         out.push({
           rule: 'TRACKS',

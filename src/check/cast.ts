@@ -8,7 +8,7 @@ export const checkCast: Rule = (show, map) => {
   for (const cue of show.cues) {
     if (cue.type !== 'dialogue') continue;
     used.add(cue.speaker);
-    if (!(cue.speaker in show.production.cast)) {
+    if (!Object.hasOwn(show.production.cast, cue.speaker)) {
       out.push({
         rule: 'CAST',
         severity: 'error',
@@ -19,7 +19,7 @@ export const checkCast: Rule = (show, map) => {
   }
   for (const name of Object.keys(show.production.cast)) {
     if (!used.has(name)) {
-      const line = map.cast[name];
+      const line = Object.hasOwn(map.cast, name) ? map.cast[name] : undefined;
       out.push({
         rule: 'CAST',
         severity: 'warn',

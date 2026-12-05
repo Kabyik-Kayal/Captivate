@@ -1,4 +1,4 @@
-# Sample text for testing the StageCaption tools.
+# Sample text for testing the Captivate tools.
 # It is not a quotation of any published play.
 
 title: Raktakarabi (excerpt)

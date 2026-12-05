@@ -1,8 +1,8 @@
 {
-  "name": "stagecaption",
+  "name": "captivate",
   "version": "0.1.0",
   "private": true,
-  "description": "StageCaption: cue script compiler and checker for live theatre captions",
+  "description": "Captivate: cue script compiler and checker for live theatre captions",
   "type": "module",
   "engines": {
     "node": ">=22"

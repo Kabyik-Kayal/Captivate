@@ -6,7 +6,11 @@ export const checkZone: Rule = (show) =>
   show.cues.flatMap((cue) => {
     if (cue.type === 'event') return [];
     const zone = cue.zone as string | undefined;
-    if (zone === undefined || (ZONES as readonly string[]).includes(zone)) return [];
+    if (zone === undefined) {
+      if (cue.type !== 'dialogue') return [];
+      return [{ rule: 'ZONE', severity: 'error' as const, cueId: cue.id, message: 'missing zone' }];
+    }
+    if ((ZONES as readonly string[]).includes(zone)) return [];
     return [
       {
         rule: 'ZONE',

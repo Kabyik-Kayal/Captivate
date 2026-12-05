@@ -53,6 +53,26 @@ describe('checker', () => {
       expect(only(ds, 'CAST', 'error')[0]).toMatchObject({ cueId: 'C0003', line: 13 });
     });
 
+    it('ZONE: dialogue cue with no zone is an error', () => {
+      const show = {
+        schemaVersion: '0.1.0',
+        production: { title: 'T', locales: ['en-IN'], cast: { A: { color: '#FFFFFF' } } },
+        cues: [
+          {
+            id: 'C0001',
+            type: 'dialogue',
+            speaker: 'A',
+            delivery: 'normal',
+            durationSec: 3,
+            durationSource: 'estimate',
+            tracks: { 'en-IN': { lines: ['hi'] } },
+          },
+        ],
+      };
+      const ds = checkShow(show);
+      expect(ds.filter((d) => d.severity === 'error').length).toBeGreaterThan(0);
+    });
+
     it('TRACKS: missing locale', () => {
       const ds = run('@A\nen: hello\n@B\nbn: ক\nen: b\n');
       const t = only(ds, 'TRACKS', 'error');

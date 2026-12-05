@@ -2,8 +2,9 @@ import type { Diagnostic } from '../diagnostics.js';
 import { showSchema } from '../schema.js';
 import type { Rule } from './types.js';
 
-function isZoneIssue(path: PropertyKey[]): boolean {
-  return path[path.length - 1] === 'zone';
+/** Only a zone that is present but outside the enum is left to the ZONE rule; a missing zone is a SCHEMA error. */
+function isInvalidZoneValue(issue: { path: PropertyKey[]; code: string }): boolean {
+  return issue.path[issue.path.length - 1] === 'zone' && issue.code === 'invalid_value';
 }
 
 /**
@@ -16,7 +17,7 @@ export function checkSchema(input: unknown): Diagnostic[] {
   const cues = (input as { cues?: unknown })?.cues;
   const out: Diagnostic[] = [];
   for (const issue of result.error.issues) {
-    if (isZoneIssue(issue.path)) continue;
+    if (isInvalidZoneValue(issue)) continue;
     const path = issue.path.map(String).join('.');
     const d: Diagnostic = {
       rule: 'SCHEMA',

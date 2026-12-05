@@ -80,6 +80,24 @@ describe('checker', () => {
       expect(c[0]).toMatchObject({ cueId: 'C0003' });
     });
 
+    it('IDS: duplicate cue id', () => {
+      const cue = (id: string) => ({
+        id,
+        type: 'event',
+        text: 'Lights down',
+        durationSec: 3,
+        durationSource: 'estimate',
+      });
+      const show = {
+        schemaVersion: '0.1.0',
+        production: { title: 'T', locales: ['en-IN'], cast: {} },
+        cues: [cue('C0042'), cue('C0043'), cue('C0042')],
+      };
+      const ids = only(checkShow(show), 'IDS', 'error');
+      expect(ids).toHaveLength(1);
+      expect(ids[0]).toMatchObject({ cueId: 'C0042', message: 'duplicate cue id C0042' });
+    });
+
     it('TRACKS: missing locale', () => {
       const ds = run('@A\nen: hello\n@B\nbn: ক\nen: b\n');
       const t = only(ds, 'TRACKS', 'error');

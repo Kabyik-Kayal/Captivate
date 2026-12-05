@@ -5,6 +5,7 @@ import { checkContrast } from './contrast.js';
 import { checkCps } from './cps.js';
 import { checkDistinct } from './distinct.js';
 import { checkDraft } from './draft.js';
+import { checkIds } from './ids.js';
 import { checkLineLen } from './line-len.js';
 import { checkLines } from './lines.js';
 import { checkOrphan } from './orphan.js';
@@ -15,6 +16,7 @@ import type { Rule } from './types.js';
 import { checkZone } from './zone.js';
 
 const RULES: Rule[] = [
+  checkIds,
   checkZone,
   checkCast,
   checkTracks,

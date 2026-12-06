@@ -23,13 +23,28 @@ export function readJsonIfExists(path: string): unknown {
   }
 }
 
+export function timingsReadError(path: string, e: unknown): Error {
+  const reason = e instanceof Error ? e.message : String(e);
+  return new Error(`cannot read timings file ${path}: ${reason}; fix or move it`);
+}
+
+/**
+ * Read and validate a timings file. A missing file is an empty table; a file that exists
+ * but cannot be read, parsed or validated throws (never silently discarded, because the
+ * next recording would overwrite it).
+ */
 export function readTimingsIfExists(path: string): Timings {
-  const data = readJsonIfExists(path);
-  if (data === undefined) return emptyTimings();
+  let text: string;
   try {
-    return parseTimings(data);
-  } catch {
-    return emptyTimings();
+    text = readFileSync(path, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return emptyTimings();
+    throw timingsReadError(path, e);
+  }
+  try {
+    return parseTimings(JSON.parse(text));
+  } catch (e) {
+    throw timingsReadError(path, e);
   }
 }
 

@@ -5,6 +5,7 @@ import type { Diagnostic, SourceMap } from './diagnostics.js';
 import { parseCue } from './format/parse-cue.js';
 import type { Show } from './schema.js';
 import { runServe } from './serve/cli.js';
+import { timingsReadError } from './serve/files.js';
 import { applyTimings, parseTimings, type Timings } from './timings.js';
 
 const USAGE = `usage:
@@ -79,7 +80,7 @@ function loadTimings(path: string, io: Io): Timings | undefined {
   try {
     return parseTimings(JSON.parse(source));
   } catch (e) {
-    io.err(`bad timings file ${path}: ${(e as Error).message}
+    io.err(`${timingsReadError(path, e).message}
 `);
     return undefined;
   }

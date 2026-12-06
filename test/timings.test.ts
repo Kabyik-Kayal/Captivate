@@ -120,6 +120,14 @@ describe('--timings flag', () => {
     expect(c.durationSec).toBe(9.1);
     expect(c.durationSource).toBe('rehearsal');
     expect(run('check', 'shows/sample.cue.txt', '--timings', join(dir, 'nope.json')).status).toBe(2);
+    const corrupt = join(dir, 'corrupt.timings.json');
+    writeFileSync(corrupt, '{oops');
+    for (const cmd of [['check', 'shows/sample.cue.txt'], ['compile', 'shows/sample.cue.txt', '-o', join(dir, 'c.json')]]) {
+      const c = run(...cmd!, '--timings', corrupt);
+      expect(c.status).toBe(2);
+      expect(c.stderr).toContain(`cannot read timings file ${corrupt}:`);
+      expect(c.stderr).toContain('; fix or move it');
+    }
     const stale = join(dir, 'stale.timings.json');
     writeFileSync(stale, JSON.stringify({ version: 2, cues: { [dlg.id]: { fp: 'ffffffffffff', ms: [300] } } }));
     const s = run('check', 'shows/sample.cue.txt', '--timings', stale);

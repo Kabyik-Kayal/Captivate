@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { parseCue } from '../src/format/parse-cue.js';
 import { cueFingerprint, emptyTimings } from '../src/timings.js';
+import { readTimingsIfExists } from '../src/serve/files.js';
 import { Engine } from '../src/serve/engine.js';
 import { needsOperatorGate, resolveStatic, startServer, type RunningServer } from '../src/serve/server.js';
 
@@ -537,6 +538,24 @@ describe('rehearsal stopwatch', () => {
   });
 });
 
+describe('readTimingsIfExists', () => {
+  it('treats a missing file as empty and throws on a corrupt one', () => {
+    const dir = tmp();
+    expect(readTimingsIfExists(join(dir, 'none.json'))).toEqual(emptyTimings());
+    const tf = join(dir, 'bad.json');
+    writeFileSync(tf, '{oops');
+    expect(() => readTimingsIfExists(tf)).toThrow(/^cannot read timings file .*bad\.json: .*; fix or move it$/);
+    writeFileSync(tf, JSON.stringify({ version: 2, cues: { C0001: { fp: 'zz', ms: [1] } } }));
+    expect(() => readTimingsIfExists(tf)).toThrow(/fix or move it/);
+  });
+
+  it('startServer refuses a corrupt timings file', async () => {
+    const tf = join(tmp(), 'bad.json');
+    writeFileSync(tf, 'nope');
+    await expect(startServer({ show, port: 0, host: '127.0.0.1', timingsPath: tf })).rejects.toThrow(/cannot read timings file/);
+  });
+});
+
 describe('timings fingerprints', () => {
   it('resets stored samples for a cue whose text changed before recording', async () => {
     const dir = tmp();
@@ -576,6 +595,21 @@ describe('serve command', () => {
     const r = run('serve', 'test/fixtures/bad.cue.txt', '--port', '0');
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(/ZONE|CAST|TRACKS|CONTRAST/);
+  });
+
+  it('exits 2 and leaves a corrupt timings file untouched', () => {
+    const dir = tmp();
+    const showPath = join(dir, 'sample.cue.txt');
+    writeFileSync(showPath, readFileSync('shows/sample.cue.txt', 'utf8'));
+    const tf = join(dir, 'sample.timings.json');
+    for (const bad of ['{oops', '', JSON.stringify({ C0001: ['x'] }), JSON.stringify([])]) {
+      writeFileSync(tf, bad);
+      const r = run('serve', showPath, '--port', '0');
+      expect(r.status, bad).toBe(2);
+      expect(r.stderr).toContain(`cannot read timings file ${tf}:`);
+      expect(r.stderr).toContain('; fix or move it');
+      expect(readFileSync(tf, 'utf8')).toBe(bad);
+    }
   });
 
   it('exits 2 on usage errors', () => {

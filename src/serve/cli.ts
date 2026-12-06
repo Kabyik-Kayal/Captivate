@@ -2,7 +2,7 @@ import { networkInterfaces } from 'node:os';
 import type { Io } from '../cli.js';
 import type { Diagnostic } from '../diagnostics.js';
 import type { Show } from '../schema.js';
-import { siblingPath } from './files.js';
+import { readTimingsIfExists, siblingPath } from './files.js';
 import { startServer } from './server.js';
 
 export interface ServeArgs {
@@ -84,6 +84,13 @@ export async function runServe(
 
   const statePath = args.state ?? siblingPath(args.show, '.state.json');
   const timingsPath = siblingPath(args.show, '.timings.json');
+  try {
+    readTimingsIfExists(timingsPath);
+  } catch (e) {
+    io.err(`${(e as Error).message}
+`);
+    return 2;
+  }
   let server;
   try {
     server = await startServer({

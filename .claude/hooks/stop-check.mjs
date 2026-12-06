@@ -19,6 +19,9 @@ function readCount() {
   }
 }
 
+// A fresh stop attempt (not a re-entry after a block) starts the consecutive-block budget over.
+if (input.stop_hook_active !== true) rmSync(counterFile, { force: true });
+
 const dir = projectDir();
 const failures = [];
 const infra = [];

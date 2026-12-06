@@ -82,25 +82,47 @@ describe('stop-check hook', () => {
     }
   });
 
-  it('blocks on a bad show, releases after 5 blocks, and resets once valid', () => {
+  it('blocks on a bad show, releases after 5 re-entries, and resets once valid', () => {
+    const dir = freshProject();
+    const id = sid();
+    const reenter = { session_id: id, stop_hook_active: true };
+    try {
+      mkdirSync(join(dir, 'shows/nested'));
+      copyFileSync(join(repo, 'test/fixtures/bad.cue.txt'), join(dir, 'shows/nested/bad.cue.txt'));
+      const first = run(stopHook, { session_id: id, stop_hook_active: false }, dir);
+      expect(first.code).toBe(2);
+      expect(first.err).toMatch(/block 1\/5/);
+      expect(first.err).toMatch(/nested[\\/]bad\.cue\.txt:9  ZONE/);
+      for (let i = 2; i <= 5; i++) {
+        const r = run(stopHook, reenter, dir);
+        expect(r.code, `block ${i}`).toBe(2);
+        expect(r.err).toMatch(new RegExp(`block ${i}/5`));
+      }
+      const released = run(stopHook, reenter, dir);
+      expect(released.code).toBe(0);
+      expect(released.err).toMatch(/STILL INVALID/);
+      // Counter restarts after release.
+      expect(run(stopHook, reenter, dir).err).toMatch(/block 1\/5/);
+      // Fixing the show resets the counter.
+      writeFileSync(join(dir, 'shows/nested/bad.cue.txt'), readFileSync(join(repo, 'shows/sample.cue.txt')));
+      expect(run(stopHook, reenter, dir).code).toBe(0);
+    } finally {
+      for (const l of ['src', 'node_modules']) rmSync(join(dir, l), { recursive: false, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a fresh stop attempt after earlier blocks restarts at 1/5', () => {
     const dir = freshProject();
     const id = sid();
     try {
       mkdirSync(join(dir, 'shows/nested'));
       copyFileSync(join(repo, 'test/fixtures/bad.cue.txt'), join(dir, 'shows/nested/bad.cue.txt'));
-      for (let i = 1; i <= 5; i++) {
-        const r = run(stopHook, { session_id: id }, dir);
-        expect(r.code, `block ${i}`).toBe(2);
-        expect(r.err).toMatch(/nested[\\/]bad\.cue\.txt:9  ZONE/);
-      }
-      const released = run(stopHook, { session_id: id }, dir);
-      expect(released.code).toBe(0);
-      expect(released.err).toMatch(/STILL INVALID/);
-      // Counter restarts after release.
-      expect(run(stopHook, { session_id: id }, dir).code).toBe(2);
-      // Fixing the show resets the counter.
-      writeFileSync(join(dir, 'shows/nested/bad.cue.txt'), readFileSync(join(repo, 'shows/sample.cue.txt')));
-      expect(run(stopHook, { session_id: id }, dir).code).toBe(0);
+      expect(run(stopHook, { session_id: id }, dir).err).toMatch(/block 1\/5/);
+      expect(run(stopHook, { session_id: id, stop_hook_active: true }, dir).err).toMatch(/block 2\/5/);
+      expect(run(stopHook, { session_id: id, stop_hook_active: true }, dir).err).toMatch(/block 3\/5/);
+      // New turn: the budget does not leak across turns.
+      expect(run(stopHook, { session_id: id, stop_hook_active: false }, dir).err).toMatch(/block 1\/5/);
     } finally {
       for (const l of ['src', 'node_modules']) rmSync(join(dir, l), { recursive: false, force: true });
       rmSync(dir, { recursive: true, force: true });

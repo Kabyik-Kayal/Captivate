@@ -100,6 +100,31 @@ describe('author', () => {
     expect(text).toContain('RAJA: Have you come to play?');
   });
 
+  it('uses the source in place when it already is scripts/<show>.txt', () => {
+    mkdirSync(join(work, 'scripts'), { recursive: true });
+    const src = join(work, 'scripts', 'inplace.txt');
+    writeFileSync(src, 'ORIGINAL\n');
+    const r = runAuthor([src]);
+    expect(r.code).toBe(0);
+    expect(readFileSync(src, 'utf8')).toBe('ORIGINAL\n');
+    expect(r.out).toContain('Extracted text:');
+  });
+
+  it('refuses to overwrite a different existing scripts/<show>.txt', () => {
+    mkdirSync(join(work, 'scripts'), { recursive: true });
+    writeFileSync(join(work, 'scripts', 'clash.txt'), 'EXISTING RAW SCRIPT\n');
+    const other = join(work, 'elsewhere');
+    mkdirSync(other, { recursive: true });
+    const src = join(other, 'clash.md');
+    writeFileSync(src, 'SOMETHING ELSE\n');
+    const r = runAuthor([src]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('scripts/clash.txt already exists; pass --name to choose another show name');
+    expect(readFileSync(join(work, 'scripts', 'clash.txt'), 'utf8')).toBe('EXISTING RAW SCRIPT\n');
+    // A different --name works.
+    expect(runAuthor([src, '--name', 'clash-two']).code).toBe(0);
+  });
+
   it('passes a .pdf through as a path without writing text', () => {
     const src = join(work, 'scan.pdf');
     writeFileSync(src, '%PDF-1.4\n');

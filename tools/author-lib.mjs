@@ -66,6 +66,12 @@ export async function extract(srcPath, show, rootDir = root) {
     throw new Error(`unsupported file type "${ext}" (use .docx, .txt, .md, .fountain or .pdf)`);
   }
   const textPath = join(rootDir, 'scripts', `${show}.txt`);
+  // The source already is the extraction target: use it as is.
+  if (resolve(srcPath) === resolve(textPath)) return { kind: 'text', textPath };
+  // Never overwrite a different raw script (identical content is a harmless re-run).
+  if (existsSync(textPath) && readFileSync(textPath, 'utf8') !== text) {
+    throw new Error(`scripts/${show}.txt already exists; pass --name to choose another show name`);
+  }
   mkdirSync(dirname(textPath), { recursive: true });
   writeFileSync(textPath, text, 'utf8');
   return { kind: 'text', textPath };

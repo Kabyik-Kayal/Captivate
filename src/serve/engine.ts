@@ -61,7 +61,9 @@ export class Engine {
   private note: string | null = null;
   private rehearsal = false;
   private seq = 1;
-  private liveSince: number;
+  /** Live (non-blackout) ms accumulated on the current cue before `segStart`. */
+  private liveAcc = 0;
+  private segStart: number;
   /** The sample recorded by the most recent `next`, while it can still be undone. */
   private lastSample: { id: string; at: number } | null = null;
 
@@ -79,7 +81,7 @@ export class Engine {
         this.blackout = opts.initial?.blackout === true;
       }
     }
-    this.liveSince = this.now();
+    this.segStart = this.now();
   }
 
   get cueCount(): number {
@@ -113,6 +115,27 @@ export class Engine {
     return { ok: true, changed: true };
   }
 
+  /** Milliseconds the current cue has been live, not counting blackout. */
+  private liveMs(t: number): number {
+    return this.liveAcc + (this.blackout ? 0 : t - this.segStart);
+  }
+
+  private resetStopwatch(t: number): void {
+    this.liveAcc = 0;
+    this.segStart = t;
+  }
+
+  /** Record one sample for the current cue if it clears the misfire floor. */
+  private recordSample(t: number): boolean {
+    const ms = Math.round(this.liveMs(t));
+    if (ms < MIN_SAMPLE_MS) return false;
+    const id = this.show.cues[this.cue]!.id;
+    (this.timings[id] ??= []).push(ms);
+    this.lastSample = { id, at: t };
+    this.onTimings?.(this.timings);
+    return true;
+  }
+
   private moveTo(index: number, forwardByNext: boolean, undoable = false): ApplyResult {
     const target = Math.max(0, Math.min(this.cueCount - 1, index));
     if (target === this.cue) return { ok: true, changed: false };
@@ -120,13 +143,7 @@ export class Engine {
     const undo = this.lastSample;
     this.lastSample = null;
     if (forwardByNext && this.rehearsal) {
-      const id = this.show.cues[this.cue]!.id;
-      const ms = Math.round(t - this.liveSince);
-      if (ms >= MIN_SAMPLE_MS) {
-        (this.timings[id] ??= []).push(ms);
-        this.lastSample = { id, at: t };
-        this.onTimings?.(this.timings);
-      }
+      this.recordSample(t);
     } else if (undoable && undo && t - undo.at < UNDO_WINDOW_MS) {
       const samples = this.timings[undo.id];
       if (samples) {
@@ -136,7 +153,7 @@ export class Engine {
       }
     }
     this.cue = target;
-    this.liveSince = t;
+    this.resetStopwatch(t);
     this.note = null;
     return this.changed();
   }
@@ -161,9 +178,13 @@ export class Engine {
         if (typeof m.cue === 'number' && Number.isInteger(m.cue)) return this.moveTo(m.cue, false);
         return { ok: false, message: 'goto needs an integer "cue" or a string "cueId"' };
       }
-      case 'blackout':
+      case 'blackout': {
+        const t = this.now();
+        if (this.blackout) this.segStart = t; // lights up: live time resumes now
+        else this.liveAcc += t - this.segStart; // going dark: bank the live time so far
         this.blackout = !this.blackout;
         return this.changed();
+      }
       case 'note': {
         if (m.text !== null && typeof m.text !== 'string') {
           return { ok: false, message: 'note "text" must be a string or null' };
@@ -179,9 +200,12 @@ export class Engine {
       case 'rehearsal': {
         if (typeof m.on !== 'boolean') return { ok: false, message: 'rehearsal needs boolean "on"' };
         if (m.on === this.rehearsal) return { ok: true, changed: false };
+        const t = this.now();
+        this.lastSample = null;
+        // Switching off times the cue that is live now; switching on starts the stopwatch.
+        if (!m.on) this.recordSample(t);
         this.rehearsal = m.on;
-        // Time only what is performed under rehearsal: start the stopwatch now.
-        this.liveSince = this.now();
+        this.resetStopwatch(t);
         return this.changed();
       }
       default:

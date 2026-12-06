@@ -474,6 +474,64 @@ describe('rehearsal misfires', () => {
   });
 });
 
+describe('rehearsal stopwatch', () => {
+  const setup = () => {
+    let t = 0;
+    const timings: Record<string, number[]> = {};
+    const engine = new Engine({ show, now: () => t, timings });
+    engine.apply({ t: 'rehearsal', on: true });
+    return { engine, timings, advance: (ms: number) => (t += ms) };
+  };
+
+  it('does not count blackout time', () => {
+    const { engine, timings, advance } = setup();
+    advance(1000);
+    engine.apply({ t: 'blackout' });
+    advance(30_000);
+    engine.apply({ t: 'blackout' });
+    advance(2000);
+    engine.apply({ t: 'next' });
+    expect(timings[show.cues[0]!.id]).toEqual([3000]);
+  });
+
+  it('handles several blackout intervals and a cue change while dark', () => {
+    const { engine, timings, advance } = setup();
+    advance(700);
+    engine.apply({ t: 'blackout' });
+    advance(5000);
+    engine.apply({ t: 'next' }); // moves on while still dark: only 700 live
+    advance(9000); // dark time on cue 1 does not count
+    engine.apply({ t: 'blackout' });
+    advance(800);
+    engine.apply({ t: 'next' });
+    expect(timings[show.cues[0]!.id]).toEqual([700]);
+    expect(timings[show.cues[1]!.id]).toEqual([800]);
+  });
+
+  it('records the current cue when rehearsal is switched off', () => {
+    const { engine, timings, advance } = setup();
+    advance(1500);
+    engine.apply({ t: 'rehearsal', on: false });
+    expect(timings[show.cues[0]!.id]).toEqual([1500]);
+    advance(5000);
+    engine.apply({ t: 'next' });
+    expect(timings[show.cues[0]!.id]).toEqual([1500]);
+  });
+
+  it('applies the floor and blackout rules to the final cue sample', () => {
+    const a = setup();
+    a.advance(499);
+    a.engine.apply({ t: 'rehearsal', on: false });
+    expect(a.timings).toEqual({});
+    const b = setup();
+    b.advance(400);
+    b.engine.apply({ t: 'blackout' });
+    b.advance(60_000);
+    b.engine.apply({ t: 'rehearsal', on: false });
+    expect(b.timings).toEqual({});
+  });
+});
+
 describe('serve command', () => {
   const run = (...a: string[]) =>
     spawnSync(process.execPath, ['--import', 'tsx', 'src/bin.ts', ...a], { encoding: 'utf8' });

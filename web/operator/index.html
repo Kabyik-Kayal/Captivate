@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Captivate operator</title>
+<link rel="stylesheet" href="operator.css">
+</head>
+<body>
+<header>
+  <div id="show-title">Captivate</div>
+  <div id="scene"></div>
+  <div id="badges">
+    <span class="badge" id="b-disc">DISCONNECTED</span>
+    <span class="badge" id="b-black" hidden>BLACKOUT</span>
+    <span class="badge" id="b-note" hidden>NOTE</span>
+    <span class="badge" id="b-reh" hidden>REHEARSAL</span>
+  </div>
+  <div id="meta"><span id="clients">0 clients</span><span id="clock">--:--:--</span></div>
+</header>
+
+<main>
+  <section id="live" class="panel">
+    <div class="label"><span>LIVE</span><span id="live-pos"></span><span id="live-timer"></span></div>
+    <div id="live-body" class="cue"></div>
+    <div id="note-banner" hidden></div>
+  </section>
+  <section id="next" class="panel">
+    <div class="label"><span>NEXT</span><span id="next-pos"></span></div>
+    <div id="next-body" class="cue"></div>
+  </section>
+  <section id="later">
+    <div class="label"><span>THEN</span></div>
+    <ol id="later-list"></ol>
+  </section>
+</main>
+
+<div id="blackout-bar" hidden>BLACKOUT - captions hidden</div>
+<div id="toast" hidden></div>
+
+<footer>
+  <span><kbd>Space</kbd>/<kbd>&rarr;</kbd> next</span>
+  <span><kbd>Bksp</kbd>/<kbd>&larr;</kbd> prev</span>
+  <span><kbd>B</kbd> blackout</span>
+  <span><kbd>/</kbd> search</span>
+  <span><kbd>T</kbd> note</span>
+  <span><kbd>R</kbd> rehearsal</span>
+</footer>
+
+<div id="search" class="overlay" hidden>
+  <div class="box">
+    <input id="search-input" type="text" placeholder="Search cue id, speaker, text..." autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <div class="hint">&uarr;/&darr; select &middot; Enter jump &middot; Esc close</div>
+  </div>
+</div>
+
+<div id="note-box" class="overlay" hidden>
+  <div class="box">
+    <input id="note-input" type="text" placeholder="Note shown until next cue (empty Enter clears)" autocomplete="off" maxlength="500">
+    <div class="hint">Enter send &middot; Esc cancel</div>
+  </div>
+</div>
+
+<script type="module" src="operator.js"></script>
+</body>
+</html>

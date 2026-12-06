@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import JSZip from 'jszip';
+import { findClaude } from '../tools/author-lib.mjs';
 
 const repo = resolve('.');
 const author = join(repo, 'tools/author.mjs');
@@ -47,6 +48,25 @@ beforeAll(() => {
   mkdirSync(emptyBin);
 });
 afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+describe('findClaude', () => {
+  it('on win32 skips the extensionless shim and returns claude.cmd', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'captivate-findclaude-'));
+    try {
+      writeFileSync(join(dir, 'claude'), '#!/bin/sh\n');
+      writeFileSync(join(dir, 'claude.cmd'), '@echo off\r\n');
+      const env = { PATH: dir, PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+      expect(findClaude(env, 'win32')).toBe(join(dir, 'claude.cmd'));
+      if (process.platform === 'win32') expect(findClaude(env)).toBe(join(dir, 'claude.cmd'));
+      // Only the shim present: nothing runnable on win32.
+      rmSync(join(dir, 'claude.cmd'));
+      if (process.platform === 'win32') expect(findClaude(env, 'win32')).toBeUndefined();
+      expect(findClaude(env, 'linux')).toBe(join(dir, 'claude'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('author', () => {
   it('extracts .txt to scripts/<name>.txt and prints manual instructions when claude is missing', () => {

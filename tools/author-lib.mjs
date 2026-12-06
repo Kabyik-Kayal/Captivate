@@ -70,13 +70,16 @@ export async function extract(srcPath, show, rootDir = root) {
   return { kind: 'text', textPath };
 }
 
-/** Find a claude executable on PATH (honours PATHEXT on Windows). */
-/** @param {NodeJS.ProcessEnv} [env] */
-export function findClaude(env = process.env) {
+/** Find a claude executable on PATH. On Windows only PATHEXT extensions count (the extensionless npm shim is an sh script). */
+/**
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {NodeJS.Platform} [platform]
+ */
+export function findClaude(env = process.env, platform = process.platform) {
   const pathVar = env.PATH ?? env.Path ?? '';
   const exts =
-    process.platform === 'win32'
-      ? ['', ...(env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').map((e) => e.toLowerCase())]
+    platform === 'win32'
+      ? (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((e) => e.toLowerCase())
       : [''];
   for (const dir of pathVar.split(delimiter).filter(Boolean)) {
     for (const ext of exts) {

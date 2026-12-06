@@ -4,10 +4,16 @@ import { checkShow } from './check/index.js';
 import type { Diagnostic, SourceMap } from './diagnostics.js';
 import { parseCue } from './format/parse-cue.js';
 import type { Show } from './schema.js';
+import { runServe } from './serve/cli.js';
+import { timingsReadError } from './serve/files.js';
+import { applyTimings, parseTimings, type Timings } from './timings.js';
 
 const USAGE = `usage:
-  captivate compile <in.cue.txt> [-o out.json]
-  captivate check <file.cue.txt | file.json>
+  captivate compile <in.cue.txt> [-o out.json] [--timings file.timings.json]
+  captivate check <file.cue.txt | file.json> [--timings file.timings.json]
+  captivate serve <show.cue.txt | show.json> [--port 8080] [--host 0.0.0.0] [--operator-token <t>] [--state <path>] [--resume | --fresh]
+    (default: resume only if the saved state is under 30 minutes old; --resume always continues, --fresh starts at cue 1;
+     resuming anywhere but cue 1 starts in blackout, press B to bring the captions up)
 `;
 
 export interface Io {
@@ -30,7 +36,7 @@ function isJsonPath(path: string): boolean {
   return path.toLowerCase().endsWith('.json');
 }
 
-function loadAndCheck(path: string, source: string): Loaded {
+function loadAndCheck(path: string, source: string, timings?: Timings): Loaded {
   if (isJsonPath(path)) {
     let data: unknown;
     try {
@@ -40,13 +46,20 @@ function loadAndCheck(path: string, source: string): Loaded {
         diagnostics: [{ rule: 'SCHEMA', severity: 'error', message: `invalid JSON: ${(e as Error).message}` }],
       };
     }
-    return { show: data as Show, diagnostics: checkShow(data) };
+    const first = checkShow(data);
+    if (!timings || first.some((d) => d.severity === 'error')) return { show: data as Show, diagnostics: first };
+    const applied = applyTimings(data as Show, timings);
+    return { show: applied.show, diagnostics: [...applied.diagnostics, ...checkShow(applied.show)] };
   }
   const parsed = parseCue(source);
   // Parse errors make the show incomplete; report them alone rather than cascading noise.
   if (parsed.diagnostics.length > 0) return { diagnostics: parsed.diagnostics };
   const sourceMap: SourceMap = parsed.sourceMap;
-  return { show: parsed.show, diagnostics: checkShow(parsed.show, sourceMap) };
+  const applied = timings ? applyTimings(parsed.show, timings) : { show: parsed.show, diagnostics: [] };
+  const timingDiags = applied.diagnostics.map((d) =>
+    d.cueId !== undefined && sourceMap.cues[d.cueId] !== undefined ? { ...d, line: sourceMap.cues[d.cueId] } : d,
+  );
+  return { show: applied.show, diagnostics: [...timingDiags, ...checkShow(applied.show, sourceMap)] };
 }
 
 function report(path: string, diagnostics: Diagnostic[], io: Io): boolean {
@@ -63,28 +76,81 @@ function readInput(path: string, io: Io): string | undefined {
   }
 }
 
-export function main(argv: string[], io: Io): number {
+function loadTimings(path: string, io: Io): Timings | undefined {
+  const source = readInput(path, io);
+  if (source === undefined) return undefined;
+  try {
+    return parseTimings(JSON.parse(source));
+  } catch (e) {
+    io.err(`${timingsReadError(path, e).message}
+`);
+    return undefined;
+  }
+}
+
+export function main(argv: string[], io: Io): number | Promise<number> {
   const [command, ...rest] = argv;
 
+  if (command === 'serve') {
+    return runServe(
+      rest,
+      io,
+      USAGE,
+      (path) => {
+        const source = readInput(path, io);
+        return source === undefined ? undefined : loadAndCheck(path, source);
+      },
+      formatDiagnostic,
+    );
+  }
+
   if (command === 'check') {
-    if (rest.length !== 1 || rest[0]!.startsWith('-')) {
+    let path: string | undefined;
+    let timingsPath: string | undefined;
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i]!;
+      if (arg === '--timings') {
+        timingsPath = rest[++i];
+        if (timingsPath === undefined) {
+          io.err(USAGE);
+          return 2;
+        }
+      } else if (arg.startsWith('-') || path !== undefined) {
+        io.err(USAGE);
+        return 2;
+      } else {
+        path = arg;
+      }
+    }
+    if (path === undefined) {
       io.err(USAGE);
       return 2;
     }
-    const path = rest[0]!;
     const source = readInput(path, io);
     if (source === undefined) return 2;
-    return report(path, loadAndCheck(path, source).diagnostics, io) ? 1 : 0;
+    let timings: Timings | undefined;
+    if (timingsPath !== undefined) {
+      timings = loadTimings(timingsPath, io);
+      if (!timings) return 2;
+    }
+    return report(path, loadAndCheck(path, source, timings).diagnostics, io) ? 1 : 0;
   }
 
   if (command === 'compile') {
     let input: string | undefined;
     let output: string | undefined;
+    let timingsPath: string | undefined;
     for (let i = 0; i < rest.length; i++) {
       const arg = rest[i]!;
       if (arg === '-o') {
         output = rest[++i];
         if (output === undefined) {
+          io.err(USAGE);
+          return 2;
+        }
+      } else if (arg === '--timings') {
+        timingsPath = rest[++i];
+        if (timingsPath === undefined) {
           io.err(USAGE);
           return 2;
         }
@@ -105,7 +171,12 @@ export function main(argv: string[], io: Io): number {
     }
     const source = readInput(input, io);
     if (source === undefined) return 2;
-    const { show, diagnostics } = loadAndCheck(input, source);
+    let timings: Timings | undefined;
+    if (timingsPath !== undefined) {
+      timings = loadTimings(timingsPath, io);
+      if (!timings) return 2;
+    }
+    const { show, diagnostics } = loadAndCheck(input, source, timings);
     if (report(input, diagnostics, io) || !show) return 1;
     const target = output ?? input.replace(/(\.cue\.txt|\.txt)?$/, '.json');
     try {

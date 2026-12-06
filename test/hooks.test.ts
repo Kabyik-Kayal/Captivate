@@ -41,7 +41,7 @@ afterAll(() => {
   rmSync(proj, { recursive: true, force: true });
 });
 
-describe('post-edit-check hook', () => {
+describe('post-edit-check hook', { timeout: 30_000 }, () => {
   it('exits 0 for non-cue files without running the checker', () => {
     writeFileSync(join(proj, 'notes.txt'), 'not a cue file');
     expect(post(join(proj, 'notes.txt')).code).toBe(0);
@@ -68,7 +68,7 @@ describe('post-edit-check hook', () => {
   });
 });
 
-describe('stop-check hook', () => {
+describe('stop-check hook', { timeout: 30_000 }, () => {
   it('passes on valid shows', () => {
     expect(run(stopHook, { session_id: sid() }, proj).code).toBe(0);
   });

@@ -13,15 +13,20 @@ export const root = process.env.CAPTIVATE_ROOT
   ? resolve(process.env.CAPTIVATE_ROOT)
   : resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** @param {string} s */
 export function slugify(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'show';
 }
 
+/**
+ * @param {string[]} argv
+ * @returns {{ error: string } | { error: null, path: string, show: string }}
+ */
 export function parseArgs(argv) {
   let path;
   let name;
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
+    const a = argv[i] ?? '';
     if (a === '--name') {
       name = argv[++i];
       if (!name) return { error: '--name needs a value' };
@@ -37,10 +42,16 @@ export function parseArgs(argv) {
   }
   if (!path) return { error: 'missing script path' };
   const show = slugify(name ?? basename(path, extname(path)));
-  return { path, show };
+  return { error: null, path, show };
 }
 
-/** Extract text from the source. Returns { kind: 'text', textPath } or { kind: 'pdf', sourcePath }. */
+/**
+ * Extract text from the source. Returns { kind: 'text', textPath } or { kind: 'pdf', sourcePath }.
+ * @param {string} srcPath
+ * @param {string} show
+ * @param {string} [rootDir]
+ * @returns {Promise<{ kind: 'text', textPath: string } | { kind: 'pdf', sourcePath: string }>}
+ */
 export async function extract(srcPath, show, rootDir = root) {
   const ext = extname(srcPath).toLowerCase();
   if (ext === '.pdf') return { kind: 'pdf', sourcePath: resolve(srcPath) };
@@ -60,6 +71,7 @@ export async function extract(srcPath, show, rootDir = root) {
 }
 
 /** Find a claude executable on PATH (honours PATHEXT on Windows). */
+/** @param {NodeJS.ProcessEnv} [env] */
 export function findClaude(env = process.env) {
   const pathVar = env.PATH ?? env.Path ?? '';
   const exts =
@@ -79,6 +91,10 @@ export function findClaude(env = process.env) {
   return undefined;
 }
 
+/**
+ * @param {string} show
+ * @param {{ kind: 'text', textPath: string } | { kind: 'pdf', sourcePath: string }} source
+ */
 export function buildPrompt(show, source) {
   const where =
     source.kind === 'pdf'
@@ -94,20 +110,28 @@ export function buildPrompt(show, source) {
   );
 }
 
+/**
+ * @param {string} claudePath
+ * @param {string} prompt
+ * @param {NodeJS.ProcessEnv} env
+ */
 function runClaude(claudePath, prompt, env) {
   const args = ['-p', prompt, '--permission-mode', 'acceptEdits', '--allowedTools', ALLOWED_TOOLS];
+  /** @type {import('node:child_process').SpawnSyncOptions} */
   const opts = { cwd: root, env, stdio: 'inherit' };
   if (/\.(cmd|bat)$/i.test(claudePath)) {
     // Node cannot spawn .cmd directly on Windows; go through the shell with quoted args.
+    /** @param {string} s */
     const q = (s) => `"${s.replace(/"/g, '\\"')}"`;
     return spawnSync([q(claudePath), ...args.map(q)].join(' '), { ...opts, shell: true });
   }
   return spawnSync(claudePath, args, opts);
 }
 
+/** @param {string[]} argv */
 export async function main(argv) {
   const parsed = parseArgs(argv);
-  if (parsed.error) {
+  if (parsed.error !== null) {
     process.stderr.write(`${parsed.error}\n${USAGE}`);
     return 2;
   }
@@ -121,7 +145,7 @@ export async function main(argv) {
   try {
     source = await extract(path, show);
   } catch (e) {
-    process.stderr.write(`cannot extract ${path}: ${e.message}\n`);
+    process.stderr.write(`cannot extract ${path}: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;
   }
   const input = source.kind === 'pdf' ? source.sourcePath : source.textPath;

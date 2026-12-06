@@ -22,7 +22,9 @@ export function readHookInput() {
 }
 
 /**
- * Run the checker on one file. Returns { code, output, spawnError }.
+ * Run the checker on one file.
+ * @param {string} dir
+ * @param {string} file Returns { code, output, spawnError }.
  * code: 0 pass, 1 violations, 2 usage/IO, null when the process could not run.
  */
 export function runCheck(dir, file) {
@@ -47,7 +49,11 @@ export function runCheck(dir, file) {
   };
 }
 
-/** All shows/**\/*.cue.txt under dir, sorted. */
+/**
+ * All shows/**\/*.cue.txt under dir, sorted.
+ * @param {string} dir
+ * @returns {string[]}
+ */
 export function findShows(dir) {
   const root = join(dir, 'shows');
   let entries;
@@ -58,6 +64,6 @@ export function findShows(dir) {
   }
   return entries
     .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.cue.txt'))
-    .map((e) => join(e.parentPath ?? e.path, e.name))
+    .map((e) => join(e.parentPath, e.name))
     .sort();
 }

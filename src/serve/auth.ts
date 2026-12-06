@@ -6,7 +6,7 @@ export function isLoopbackAddress(address: string | undefined): boolean {
   return address !== undefined && LOOPBACK.has(address);
 }
 
-function tokensEqual(a: string, b: string): boolean {
+export function tokensEqual(a: string, b: string): boolean {
   // Hash first so lengths match and comparison time does not leak the token length.
   const ha = createHash('sha256').update(a).digest();
   const hb = createHash('sha256').update(b).digest();

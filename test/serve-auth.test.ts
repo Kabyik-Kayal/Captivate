@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOperator } from '../src/serve/auth.js';
+import { isOperator, tokensEqual } from '../src/serve/auth.js';
 
 const LAN = '192.168.1.20';
 
@@ -25,5 +25,14 @@ describe('isOperator', () => {
     for (const remoteAddress of ['127.0.0.2', '::ffff:10.0.0.1', undefined, '1127.0.0.1']) {
       expect(isOperator({ remoteAddress, token: null, operatorToken: undefined })).toBe(false);
     }
+  });
+});
+
+describe('tokensEqual', () => {
+  it('compares by value regardless of length', () => {
+    expect(tokensEqual('secret', 'secret')).toBe(true);
+    expect(tokensEqual('secret', 'secreT')).toBe(false);
+    expect(tokensEqual('secret', 'secret2')).toBe(false);
+    expect(tokensEqual('', 'x')).toBe(false);
   });
 });

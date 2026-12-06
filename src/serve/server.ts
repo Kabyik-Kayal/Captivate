@@ -5,7 +5,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Show } from '../schema.js';
-import { isOperator } from './auth.js';
+import { isOperator, tokensEqual } from './auth.js';
 import { Engine, type StateMessage } from './engine.js';
 import { readJsonIfExists, readTimingsIfExists, writeJsonAtomic } from './files.js';
 
@@ -203,8 +203,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       } catch {
         /* malformed origin */
       }
-      const viaToken =
-        !!opts.operatorToken && url.searchParams.get('token') === opts.operatorToken;
+      const presented = url.searchParams.get('token');
+      const viaToken = !!opts.operatorToken && presented !== null && tokensEqual(presented, opts.operatorToken);
       if (!sameHost && !viaToken) operator = false;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {

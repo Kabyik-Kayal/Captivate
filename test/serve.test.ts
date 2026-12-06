@@ -5,7 +5,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { parseCue } from '../src/format/parse-cue.js';
-import { startServer, type RunningServer } from '../src/serve/server.js';
+import { needsOperatorGate, resolveStatic, startServer, type RunningServer } from '../src/serve/server.js';
 
 const show = parseCue(readFileSync('shows/sample.cue.txt', 'utf8')).show;
 
@@ -184,6 +184,11 @@ describe('server protocol', () => {
     await op.until((m) => m.at(-1)?.cue === 1);
     const page = await fetch(`http://${lan}:${s.port}/operator/`);
     expect(page.status).toBe(403);
+    const spellings = ['/operator//', '/operator/index.html', ...(process.platform === 'win32' ? ['/OPERATOR/', '/Operator/Index.html'] : [])];
+    for (const p of spellings) {
+      expect((await fetch(`http://${lan}:${s.port}${p}`)).status, p).toBe(403);
+    }
+    expect((await fetch(`http://${lan}:${s.port}/operator`, { redirect: 'manual' })).status).toBe(403);
     expect((await fetch(`http://${lan}:${s.port}/operator/?token=sekret`)).status).toBe(200);
     expect((await fetch(`http://${lan}:${s.port}/operator/?token=bad`)).status).toBe(403);
   });
@@ -197,6 +202,26 @@ describe('server protocol', () => {
     c.send({ t: 'next' });
     await c.until((m) => m.some((x) => x.t === 'error'));
     expect(s.engine.state().cue).toBe(0);
+  });
+});
+
+describe('operator page gate', () => {
+  const webRoot = join(process.cwd(), 'web');
+  it('needsOperatorGate matches only the resolved console page', () => {
+    for (const p of ['/operator/', '/operator//', '/operator/index.html', ...(process.platform === 'win32' ? ['/OPERATOR/'] : [])]) {
+      const f = resolveStatic(webRoot, p);
+      expect(f, p).toBeDefined();
+      expect(needsOperatorGate(webRoot, f!), p).toBe(true);
+    }
+    expect(needsOperatorGate(webRoot, resolveStatic(webRoot, '/operator/operator.js')!)).toBe(false);
+    expect(needsOperatorGate(webRoot, resolveStatic(webRoot, '/shared/client.js')!)).toBe(false);
+  });
+
+  it('still serves alternate spellings to loopback operators', async () => {
+    const s = await boot();
+    for (const p of ['/operator//', ...(process.platform === 'win32' ? ['/OPERATOR/'] : [])]) {
+      expect((await fetch(`http://127.0.0.1:${s.port}${p}`)).status, p).toBe(200);
+    }
   });
 });
 

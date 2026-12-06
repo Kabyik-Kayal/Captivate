@@ -87,6 +87,21 @@ export function resolveStatic(root: string, pathname: string): string | undefine
   }
 }
 
+const sameFile = (a: string, b: string): boolean => {
+  const x = resolve(a);
+  const y = resolve(b);
+  return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
+};
+
+/** True when `file` (as returned by resolveStatic) is the operator console page. */
+export function needsOperatorGate(webRoot: string, file: string): boolean {
+  return sameFile(file, join(webRoot, 'operator', 'index.html'));
+}
+
+function isOperatorRedirect(pathname: string): boolean {
+  return process.platform === 'win32' ? pathname.toLowerCase() === '/operator' : pathname === '/operator';
+}
+
 export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const { show } = opts;
   if (show.cues.length === 0) throw new Error('show has no cues');
@@ -163,17 +178,17 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         JSON.stringify({ ok: true, clients: sockets.size, cue: s.cue, cueId: s.cueId }),
       );
     }
-    const isOperatorPage = url.pathname === '/operator' || url.pathname.startsWith('/operator/');
-    const rel = url.pathname;
-    if (isOperatorPage) {
-      const isHtml = url.pathname === '/operator' || url.pathname === '/operator/' || url.pathname === '/operator/index.html';
-      if (isHtml && !authOf(req, url)) return sendText(res, 403, 'operator console is only available from the booth machine');
-      if (url.pathname === '/operator') {
-        res.writeHead(302, { Location: '/operator/' + url.search, 'Cache-Control': 'no-store' });
-        return res.end();
-      }
+    const file = resolveStatic(webRoot, url.pathname);
+    // Gate by the file actually resolved, so alternate spellings (`//`, case on Windows)
+    // cannot reach the console page without operator auth.
+    const gated = file !== undefined ? needsOperatorGate(webRoot, file) : isOperatorRedirect(url.pathname);
+    if (gated && !authOf(req, url)) {
+      return sendText(res, 403, 'operator console is only available from the booth machine');
     }
-    const file = resolveStatic(webRoot, rel);
+    if (!file && isOperatorRedirect(url.pathname)) {
+      res.writeHead(302, { Location: '/operator/' + url.search, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
     if (!file) return sendText(res, 404, 'not found');
     try {
       const body = readFileSync(file);

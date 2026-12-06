@@ -66,6 +66,9 @@ async function client(s: RunningServer, query = ''): Promise<Client> {
   open.push(c);
   return c;
 }
+const lan = Object.values(networkInterfaces())
+  .flat()
+  .find((a) => a && a.family === 'IPv4' && !a.internal)?.address;
 const tmp = () => mkdtempSync(join(tmpdir(), 'serve-'));
 const lastIdx = show.cues.length - 1;
 
@@ -163,11 +166,8 @@ describe('server protocol', () => {
     await a.until((m) => m.at(-1)?.t === 'clients' && m.at(-1).n === 1);
   });
 
-  it('rejects commands from a non-loopback viewer and accepts a token holder', async () => {
-    const lan = Object.values(networkInterfaces())
-      .flat()
-      .find((a) => a && a.family === 'IPv4' && !a.internal)?.address;
-    if (!lan) return; // no LAN interface on this machine
+  it.skipIf(!lan)('rejects commands from a non-loopback viewer and accepts a token holder', async () => {
+    if (!lan) return;
     const s = await boot({ host: '0.0.0.0', operatorToken: 'sekret' });
     const viewer = await Client.connect(`ws://${lan}:${s.port}/ws`);
     open.push(viewer);

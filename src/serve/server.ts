@@ -159,6 +159,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const authOf = (req: IncomingMessage, url: URL): boolean =>
     isOperator({
       remoteAddress: req.socket.remoteAddress,
+      host: req.headers.host,
       token: url.searchParams.get('token'),
       operatorToken: opts.operatorToken,
     });

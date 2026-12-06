@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -222,6 +223,40 @@ describe('operator page gate', () => {
     for (const p of ['/operator//', ...(process.platform === 'win32' ? ['/OPERATOR/'] : [])]) {
       expect((await fetch(`http://127.0.0.1:${s.port}${p}`)).status, p).toBe(200);
     }
+  });
+});
+
+describe('DNS rebinding', () => {
+  const tryNext = async (s: RunningServer, headers: Record<string, string>, query = '') => {
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws${query}`, { headers });
+    const c = new Client(ws);
+    open.push(c);
+    await new Promise((r) => ws.once('open', r));
+    c.send({ t: 'next' });
+    await c.until((m) => m.some((x) => x.t === 'error' || (x.t === 'state' && x.cue === 1)));
+    return c;
+  };
+  it('treats a loopback socket with a foreign Host as a viewer', async () => {
+    const s = await boot();
+    const c = await tryNext(s, { Host: 'evil.example:8080' });
+    expect(c.of('error')).toHaveLength(1);
+    expect(s.engine.state().cue).toBe(0);
+    const status = await new Promise<number | undefined>((ok) => {
+      const req = httpRequest({ host: '127.0.0.1', port: s.port, path: '/operator/', headers: { Host: 'evil.example' } }, (r) => {
+        r.resume();
+        ok(r.statusCode);
+      });
+      req.end();
+    });
+    expect(status).toBe(403);
+  });
+  it('accepts a local Host, and a token holder with any Host', async () => {
+    const s = await boot({ operatorToken: 'sekret' });
+    await tryNext(s, { Host: `localhost:${s.port}` });
+    expect(s.engine.state().cue).toBe(1);
+    const s2 = await boot({ operatorToken: 'sekret' });
+    await tryNext(s2, { Host: 'evil.example:8080' }, '?token=sekret');
+    expect(s2.engine.state().cue).toBe(1);
   });
 });
 

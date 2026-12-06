@@ -117,40 +117,64 @@ describe('author', () => {
     expect(runAuthor([odd]).code).toBe(2);
   });
 
-  it('runs claude with the API key removed and the expected flags, then checks the result', () => {
-    const bin = join(work, 'fakebin');
-    mkdirSync(bin);
-    const log = join(work, 'claude-call.json');
-    // Fake claude: records argv/env and writes a valid show into $CAPTIVATE_ROOT/shows.
+  /**
+   * Sets up a fake `claude` on PATH whose behaviour is `stubBody` (ESM, runs with CAPTIVATE_ROOT set)
+   * and a project dir the checker can run in. Returns a runner and a cleanup.
+   */
+  function fakeClaude(stubBody: string, name: string, preCreate?: string) {
+    const bin = mkdtempSync(join(work, 'fakebin-'));
     const stub = join(bin, 'stub.mjs');
-    writeFileSync(
-      stub,
-      `import { writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
-import { join } from 'node:path';
-const root = process.env.CAPTIVATE_ROOT;
-writeFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), key: process.env.ANTHROPIC_API_KEY ?? null }));
-mkdirSync(join(root, 'shows'), { recursive: true });
-copyFileSync(${JSON.stringify(join(repo, 'shows/sample.cue.txt'))}, join(root, 'shows', 'fake.cue.txt'));
-`,
-    );
+    writeFileSync(stub, stubBody);
     if (process.platform === 'win32') {
       writeFileSync(join(bin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "${stub}" %*\r\n`);
     } else {
       writeFileSync(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${stub}" "$@"\n`);
       chmodSync(join(bin, 'claude'), 0o755);
     }
-    const src = join(work, 'fake.txt');
+    const src = join(work, `${name}.txt`);
     writeFileSync(src, 'RAJA: hi\n');
     // The checker runs from CAPTIVATE_ROOT, so give it a project with src/ and node_modules.
     const proj = mkdtempSync(join(tmpdir(), 'captivate-authorproj-'));
     symlinkSync(join(repo, 'src'), join(proj, 'src'), 'junction');
     symlinkSync(join(repo, 'node_modules'), join(proj, 'node_modules'), 'junction');
     copyFileSync(join(repo, 'package.json'), join(proj, 'package.json'));
+    if (preCreate !== undefined) {
+      mkdirSync(join(proj, 'shows'), { recursive: true });
+      writeFileSync(join(proj, 'shows', `${name}.cue.txt`), preCreate);
+    }
+    return {
+      run: () =>
+        spawnSync(process.execPath, [author, src], {
+          encoding: 'utf8',
+          env: { ...process.env, CAPTIVATE_ROOT: proj, PATH: bin, Path: bin, ANTHROPIC_API_KEY: 'sk-test' },
+        }),
+      cleanup: () => {
+        for (const l of ['src', 'node_modules']) rmSync(join(proj, l), { recursive: false, force: true });
+        rmSync(proj, { recursive: true, force: true });
+      },
+    };
+  }
+
+  const writesValidShow = (name: string, extra = '') =>
+    `import { writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
+import { join } from 'node:path';
+const root = process.env.CAPTIVATE_ROOT;
+${extra}
+mkdirSync(join(root, 'shows'), { recursive: true });
+copyFileSync(${JSON.stringify(join(repo, 'shows/sample.cue.txt'))}, join(root, 'shows', ${JSON.stringify(`${name}.cue.txt`)}));
+`;
+
+  it('runs claude with the API key removed and the expected flags, then checks the result', () => {
+    const log = join(work, 'claude-call.json');
+    const f = fakeClaude(
+      writesValidShow(
+        'fake',
+        `writeFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), key: process.env.ANTHROPIC_API_KEY ?? null }));`,
+      ),
+      'fake',
+    );
     try {
-      const r = spawnSync(process.execPath, [author, src], {
-        encoding: 'utf8',
-        env: { ...process.env, CAPTIVATE_ROOT: proj, PATH: bin, Path: bin, ANTHROPIC_API_KEY: 'sk-test' },
-      });
+      const r = f.run();
       expect(r.status).toBe(0);
       const call = JSON.parse(readFileSync(log, 'utf8'));
       expect(call.key).toBeNull();
@@ -163,8 +187,41 @@ copyFileSync(${JSON.stringify(join(repo, 'shows/sample.cue.txt'))}, join(root, '
       expect(r.stdout).toMatch(/ANTHROPIC_API_KEY removed/);
       expect(r.stdout).toMatch(/Check passed/);
     } finally {
-      for (const l of ['src', 'node_modules']) rmSync(join(proj, l), { recursive: false, force: true });
-      rmSync(proj, { recursive: true, force: true });
+      f.cleanup();
+    }
+  });
+
+  it('fails when claude leaves a pre-existing show untouched', () => {
+    const f = fakeClaude('// writes nothing\n', 'stale', readFileSync(join(repo, 'shows/sample.cue.txt'), 'utf8'));
+    try {
+      const r = f.run();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('shows/stale.cue.txt was not updated by this run');
+      expect(r.stdout).not.toMatch(/Check passed/);
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('fails when claude creates nothing', () => {
+    const f = fakeClaude('// writes nothing\n', 'none');
+    try {
+      const r = f.run();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('shows/none.cue.txt was not updated by this run');
+    } finally {
+      f.cleanup();
+    }
+  });
+
+  it('passes when claude rewrites a pre-existing show with a valid one', () => {
+    const f = fakeClaude(writesValidShow('fresh'), 'fresh', '# old placeholder\n');
+    try {
+      const r = f.run();
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/Check passed/);
+    } finally {
+      f.cleanup();
     }
   });
 });

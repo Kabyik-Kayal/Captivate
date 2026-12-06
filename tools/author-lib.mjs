@@ -1,5 +1,6 @@
 // Logic for `npm run author` (entry point: tools/author.mjs).
 // Extracts text from a raw play script and asks headless Claude Code to compile it to shows/<name>.cue.txt.
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, dirname, extname, join, resolve } from 'node:path';
@@ -131,6 +132,20 @@ function runClaude(claudePath, prompt, env) {
   return spawnSync(claudePath, args, opts);
 }
 
+/**
+ * Cheap fingerprint of a file (mtime plus content hash), or undefined when it does not exist.
+ * Content is included because copies can preserve the source mtime.
+ * @param {string} p
+ */
+function fingerprint(p) {
+  try {
+    const hash = createHash('sha256').update(readFileSync(p)).digest('hex');
+    return `${statSync(p).mtimeMs}:${hash}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** @param {string[]} argv */
 export async function main(argv) {
   const parsed = parseArgs(argv);
@@ -173,6 +188,8 @@ export async function main(argv) {
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
   process.stdout.write('Note: ANTHROPIC_API_KEY removed for this run; Claude uses your plan login.\n');
+  const outPath = join(root, out);
+  const before = fingerprint(outPath);
   const r = runClaude(claude, buildPrompt(show, source), env);
   if (r.error) {
     process.stderr.write(`failed to run claude: ${r.error.message}\n`);
@@ -180,8 +197,9 @@ export async function main(argv) {
   }
   if (r.status !== 0) process.stderr.write(`claude exited with code ${r.status}\n`);
 
-  if (!existsSync(join(root, out))) {
-    process.stderr.write(`${out} was not created\n`);
+  const after = fingerprint(outPath);
+  if (after === undefined || after === before) {
+    process.stderr.write(`${out} was not updated by this run\n`);
     return 1;
   }
   const check = spawnSync(process.execPath, ['--import', 'tsx', join(root, 'src', 'bin.ts'), 'check', out], {

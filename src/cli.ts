@@ -4,6 +4,7 @@ import { checkShow } from './check/index.js';
 import type { Diagnostic, SourceMap } from './diagnostics.js';
 import { parseCue } from './format/parse-cue.js';
 import type { Show } from './schema.js';
+import { runServe } from './serve/cli.js';
 import { applyTimings, parseTimings, type Timings } from './timings.js';
 
 const USAGE = `usage:
@@ -81,8 +82,21 @@ function loadTimings(path: string, io: Io): Timings | undefined {
   }
 }
 
-export function main(argv: string[], io: Io): number {
+export function main(argv: string[], io: Io): number | Promise<number> {
   const [command, ...rest] = argv;
+
+  if (command === 'serve') {
+    return runServe(
+      rest,
+      io,
+      USAGE,
+      (path) => {
+        const source = readInput(path, io);
+        return source === undefined ? undefined : loadAndCheck(path, source);
+      },
+      formatDiagnostic,
+    );
+  }
 
   if (command === 'check') {
     let path: string | undefined;

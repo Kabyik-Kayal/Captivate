@@ -321,6 +321,7 @@ describe('persistence', () => {
       showTitle: show.production.title,
       cueId: show.cues[3]!.id,
       blackout: true,
+      savedAt: expect.any(Number),
     });
     op.close();
     await a.close();

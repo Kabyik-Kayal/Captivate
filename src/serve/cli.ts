@@ -3,6 +3,7 @@ import type { Io } from '../cli.js';
 import type { Diagnostic } from '../diagnostics.js';
 import type { Show } from '../schema.js';
 import { readTimingsIfExists, siblingPath } from './files.js';
+import { describeStartup, type ResumeMode } from './resume.js';
 import { startServer } from './server.js';
 
 export interface ServeArgs {
@@ -11,10 +12,11 @@ export interface ServeArgs {
   host: string;
   operatorToken?: string;
   state?: string;
+  resume: ResumeMode;
 }
 
 export function parseServeArgs(rest: string[]): ServeArgs | string {
-  const out: ServeArgs = { show: '', port: 8080, host: '0.0.0.0' };
+  const out: ServeArgs = { show: '', port: 8080, host: '0.0.0.0', resume: 'auto' };
   const need = (i: number) => rest[i];
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i]!;
@@ -30,6 +32,10 @@ export function parseServeArgs(rest: string[]): ServeArgs | string {
       const v = need(++i);
       if (!v) return 'missing --operator-token value';
       out.operatorToken = v;
+    } else if (arg === '--fresh' || arg === '--resume') {
+      const mode: ResumeMode = arg === '--fresh' ? 'fresh' : 'resume';
+      if (out.resume !== 'auto' && out.resume !== mode) return '--fresh and --resume cannot be combined';
+      out.resume = mode;
     } else if (arg === '--state') {
       const v = need(++i);
       if (!v) return 'missing --state value';
@@ -98,6 +104,7 @@ export async function runServe(
       port: args.port,
       host: args.host,
       operatorToken: args.operatorToken,
+      resume: args.resume,
       statePath,
       timingsPath,
     });
@@ -107,14 +114,13 @@ export async function runServe(
   }
 
   const tokenQ = args.operatorToken ? `?token=${encodeURIComponent(args.operatorToken)}` : '';
-  const s = server.engine.state();
   io.out(`Captivate showtime: ${loaded.show.production.title}\n`);
   io.out(`Operator console: http://localhost:${server.port}/operator/\n`);
   for (const ip of lanAddresses()) {
     io.out(`LAN address:      http://${ip}:${server.port}/` + (tokenQ ? `   (operator: /operator/${tokenQ})` : '') + '\n');
   }
   io.out(`State file: ${statePath}\nTimings file: ${timingsPath}\n`);
-  io.out(`Resuming at cue ${s.cue + 1}/${server.engine.cueCount} (${s.cueId})\n`);
+  io.out(describeStartup(server.startup, server.engine.cueCount) + '\n');
 
   return new Promise<number>((done) => {
     let stopping = false;

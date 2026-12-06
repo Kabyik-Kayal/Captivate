@@ -7,6 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { Show } from '../schema.js';
 import { isOperator, tokensEqual } from './auth.js';
 import { Engine, type StateMessage } from './engine.js';
+import { decideStartup, type ResumeMode, type StartupInfo } from './resume.js';
 import { readJsonIfExists, readTimingsIfExists, writeJsonAtomic } from './files.js';
 
 export interface ServerOptions {
@@ -18,6 +19,8 @@ export interface ServerOptions {
   statePath?: string;
   /** Where to append rehearsal timings. Omit to disable recording. */
   timingsPath?: string;
+  /** Whether to resume from the state file (default `auto`: only if saved within 30 minutes). */
+  resume?: ResumeMode;
   /** Injected clock (ms). */
   now?: () => number;
   /** Directory holding `operator/`, `shared/` ... Defaults to the repo's `web/`. */
@@ -28,6 +31,8 @@ export interface RunningServer {
   port: number;
   host: string;
   engine: Engine;
+  /** What startup did with the saved state. */
+  startup: StartupInfo;
   clients(): number;
   close(): Promise<void>;
 }
@@ -109,8 +114,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const webRoot = resolve(opts.webRoot ?? DEFAULT_WEB_ROOT);
 
   const persisted = opts.statePath ? readJsonIfExists(opts.statePath) : undefined;
-  const initial =
-    typeof persisted === 'object' && persisted !== null ? (persisted as Record<string, unknown>) : null;
+  const clock = opts.now ?? Date.now;
+  const { initial, info: startup } = decideStartup(persisted, show, opts.resume ?? 'auto', clock());
 
   const sockets = new Map<WebSocket, Client>();
 
@@ -294,5 +299,5 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       http.closeIdleConnections();
     }));
 
-  return { port, host, engine, clients: () => sockets.size, close };
+  return { port, host, engine, startup, clients: () => sockets.size, close };
 }

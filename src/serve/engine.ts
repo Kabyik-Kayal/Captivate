@@ -18,6 +18,8 @@ export interface PersistedState {
   showTitle: string;
   cueId: string;
   blackout: boolean;
+  /** Wall-clock ms epoch of the write; decides whether a restart resumes or starts fresh. */
+  savedAt: number;
 }
 
 export type Command =
@@ -106,6 +108,7 @@ export class Engine {
       showTitle: this.show.production.title,
       cueId: this.show.cues[this.cue]!.id,
       blackout: this.blackout,
+      savedAt: this.now(),
     };
   }
 

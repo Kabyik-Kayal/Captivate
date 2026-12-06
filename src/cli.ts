@@ -11,7 +11,9 @@ import { applyTimings, parseTimings, type Timings } from './timings.js';
 const USAGE = `usage:
   captivate compile <in.cue.txt> [-o out.json] [--timings file.timings.json]
   captivate check <file.cue.txt | file.json> [--timings file.timings.json]
-  captivate serve <show.cue.txt | show.json> [--port 8080] [--host 0.0.0.0] [--operator-token <t>] [--state <path>]
+  captivate serve <show.cue.txt | show.json> [--port 8080] [--host 0.0.0.0] [--operator-token <t>] [--state <path>] [--resume | --fresh]
+    (default: resume only if the saved state is under 30 minutes old; --resume always continues, --fresh starts at cue 1;
+     resuming anywhere but cue 1 starts in blackout, press B to bring the captions up)
 `;
 
 export interface Io {

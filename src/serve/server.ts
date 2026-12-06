@@ -1,0 +1,282 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { readFileSync, statSync } from 'node:fs';
+import type { Duplex } from 'node:stream';
+import { dirname, extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocket, WebSocketServer } from 'ws';
+import type { Show } from '../schema.js';
+import { isOperator } from './auth.js';
+import { Engine, type StateMessage } from './engine.js';
+import { readJsonIfExists, readTimingsIfExists, writeJsonAtomic } from './files.js';
+
+export interface ServerOptions {
+  show: Show;
+  port?: number;
+  host?: string;
+  operatorToken?: string;
+  /** Where to persist `{ showTitle, cueId, blackout }`. Omit to disable persistence. */
+  statePath?: string;
+  /** Where to append rehearsal timings. Omit to disable recording. */
+  timingsPath?: string;
+  /** Injected clock (ms). */
+  now?: () => number;
+  /** Directory holding `operator/`, `shared/` ... Defaults to the repo's `web/`. */
+  webRoot?: string;
+}
+
+export interface RunningServer {
+  port: number;
+  host: string;
+  engine: Engine;
+  clients(): number;
+  close(): Promise<void>;
+}
+
+const DEFAULT_WEB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+
+const HEARTBEAT_MS = 15_000;
+
+interface Client {
+  operator: boolean;
+  alive: boolean;
+}
+
+function send(res: ServerResponse, status: number, type: string, body: string | Buffer): void {
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+const sendText = (res: ServerResponse, status: number, text: string) =>
+  send(res, status, 'text/plain; charset=utf-8', text + '\n');
+
+/** Resolve a URL pathname to a file under root, or undefined. Blocks traversal and dotfiles. */
+export function resolveStatic(root: string, pathname: string): string | undefined {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return undefined;
+  }
+  if (decoded.includes('\0') || decoded.includes('\\')) return undefined;
+  const parts = decoded.split('/').filter((p) => p !== '');
+  if (parts.some((p) => p === '..' || p.startsWith('.'))) return undefined;
+  if (parts.length === 0) return undefined;
+  let file = resolve(root, ...parts);
+  if (file !== root && !file.startsWith(root + sep)) return undefined;
+  try {
+    if (statSync(file).isDirectory()) {
+      if (!decoded.endsWith('/')) return undefined;
+      file = join(file, 'index.html');
+    }
+    return statSync(file).isFile() ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function startServer(opts: ServerOptions): Promise<RunningServer> {
+  const { show } = opts;
+  if (show.cues.length === 0) throw new Error('show has no cues');
+  const host = opts.host ?? '0.0.0.0';
+  const webRoot = resolve(opts.webRoot ?? DEFAULT_WEB_ROOT);
+
+  const persisted = opts.statePath ? readJsonIfExists(opts.statePath) : undefined;
+  const initial =
+    typeof persisted === 'object' && persisted !== null ? (persisted as Record<string, unknown>) : null;
+
+  const sockets = new Map<WebSocket, Client>();
+
+  const broadcast = (msg: unknown) => {
+    const text = JSON.stringify(msg);
+    for (const ws of sockets.keys()) if (ws.readyState === WebSocket.OPEN) ws.send(text);
+  };
+  const broadcastClients = () => broadcast({ t: 'clients', n: sockets.size });
+
+  const engine = new Engine({
+    show,
+    now: opts.now,
+    initial,
+    timings: opts.timingsPath ? readTimingsIfExists(opts.timingsPath) : undefined,
+    onChange: (state: StateMessage, p) => {
+      if (opts.statePath) {
+        try {
+          writeJsonAtomic(opts.statePath, p);
+        } catch (e) {
+          console.error(`cannot write state file ${opts.statePath}: ${(e as Error).message}`);
+        }
+      }
+      broadcast(state);
+    },
+    onTimings: (timings) => {
+      if (!opts.timingsPath) return;
+      try {
+        writeJsonAtomic(opts.timingsPath, timings);
+      } catch (e) {
+        console.error(`cannot write timings file ${opts.timingsPath}: ${(e as Error).message}`);
+      }
+    },
+  });
+
+  const flushState = () => {
+    if (!opts.statePath) return;
+    try {
+      writeJsonAtomic(opts.statePath, engine.persisted());
+    } catch (e) {
+      console.error(`cannot write state file ${opts.statePath}: ${(e as Error).message}`);
+    }
+  };
+  // Make the file exist from the first moment so a crash before any change still resumes.
+  flushState();
+
+  const authOf = (req: IncomingMessage, url: URL): boolean =>
+    isOperator({
+      remoteAddress: req.socket.remoteAddress,
+      token: url.searchParams.get('token'),
+      operatorToken: opts.operatorToken,
+    });
+
+  const http: Server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD');
+      return sendText(res, 405, 'method not allowed');
+    }
+    if (url.pathname === '/health') {
+      const s = engine.state();
+      return send(
+        res,
+        200,
+        'application/json; charset=utf-8',
+        JSON.stringify({ ok: true, clients: sockets.size, cue: s.cue, cueId: s.cueId }),
+      );
+    }
+    const isOperatorPage = url.pathname === '/operator' || url.pathname.startsWith('/operator/');
+    const rel = url.pathname;
+    if (isOperatorPage) {
+      const isHtml = url.pathname === '/operator' || url.pathname === '/operator/' || url.pathname === '/operator/index.html';
+      if (isHtml && !authOf(req, url)) return sendText(res, 403, 'operator console is only available from the booth machine');
+      if (url.pathname === '/operator') {
+        res.writeHead(302, { Location: '/operator/' + url.search, 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+    }
+    const file = resolveStatic(webRoot, rel);
+    if (!file) return sendText(res, 404, 'not found');
+    try {
+      const body = readFileSync(file);
+      send(res, 200, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', req.method === 'HEAD' ? '' : body);
+    } catch {
+      sendText(res, 404, 'not found');
+    }
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+  http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname !== '/ws') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    let operator = authOf(req, url);
+    // A web page on another origin must not be able to drive the console just because the
+    // operator's browser is on loopback. Token holders are unaffected.
+    const origin = req.headers.origin;
+    if (operator && origin) {
+      let sameHost = false;
+      try {
+        sameHost = new URL(origin).host === req.headers.host;
+      } catch {
+        /* malformed origin */
+      }
+      const viaToken =
+        !!opts.operatorToken && url.searchParams.get('token') === opts.operatorToken;
+      if (!sameHost && !viaToken) operator = false;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const client: Client = { operator, alive: true };
+      sockets.set(ws, client);
+      ws.on('pong', () => (client.alive = true));
+      ws.on('error', () => ws.terminate());
+      ws.on('close', () => {
+        sockets.delete(ws);
+        broadcastClients();
+      });
+      ws.on('message', (data, isBinary) => {
+        const reply = (m: unknown) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+        const error = (message: string) => reply({ t: 'error', message });
+        if (!client.operator) return error('not authorised: this connection is view-only');
+        if (isBinary) return error('binary messages are not supported');
+        let msg: unknown;
+        try {
+          msg = JSON.parse(data.toString());
+        } catch {
+          return error('malformed JSON');
+        }
+        const r = engine.apply(msg);
+        if (!r.ok) return error(r.message);
+        // No-op (e.g. next at the last cue): tell only the sender the current truth.
+        if (!r.changed) reply(engine.state());
+      });
+      ws.send(JSON.stringify({ t: 'show', show }));
+      ws.send(JSON.stringify(engine.state()));
+      broadcastClients();
+    });
+  });
+
+  const heartbeat = setInterval(() => {
+    for (const [ws, c] of sockets) {
+      if (!c.alive) {
+        ws.terminate();
+        continue;
+      }
+      c.alive = false;
+      ws.ping();
+    }
+  }, HEARTBEAT_MS);
+  heartbeat.unref();
+
+  await new Promise<void>((ok, fail) => {
+    http.once('error', fail);
+    http.listen(opts.port ?? 8080, host, () => {
+      http.off('error', fail);
+      ok();
+    });
+  });
+  const addr = http.address();
+  const port = typeof addr === 'object' && addr ? addr.port : (opts.port ?? 8080);
+
+  let closing: Promise<void> | undefined;
+  const close = () =>
+    (closing ??= new Promise<void>((done) => {
+      clearInterval(heartbeat);
+      flushState();
+      for (const ws of sockets.keys()) ws.close(1001, 'server shutting down');
+      const force = setTimeout(() => {
+        for (const ws of sockets.keys()) ws.terminate();
+        http.closeAllConnections();
+      }, 500);
+      wss.close();
+      http.close(() => {
+        clearTimeout(force);
+        done();
+      });
+      http.closeIdleConnections();
+    }));
+
+  return { port, host, engine, clients: () => sockets.size, close };
+}

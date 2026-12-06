@@ -1,0 +1,173 @@
+import type { Show } from '../schema.js';
+import type { Timings } from '../timings.js';
+
+/** Full state, broadcast to every client on every change (never a diff). */
+export interface StateMessage {
+  t: 'state';
+  cue: number;
+  cueId: string;
+  blackout: boolean;
+  note: string | null;
+  rehearsal: boolean;
+  seq: number;
+  ts: number;
+}
+
+/** What is written to the state file so a restart resumes in place. */
+export interface PersistedState {
+  showTitle: string;
+  cueId: string;
+  blackout: boolean;
+}
+
+export type Command =
+  | { t: 'next' }
+  | { t: 'prev' }
+  | { t: 'goto'; cue?: number; cueId?: string }
+  | { t: 'blackout' }
+  | { t: 'note'; text: string | null }
+  | { t: 'rehearsal'; on: boolean };
+
+export type ApplyResult = { ok: true; changed: boolean } | { ok: false; message: string };
+
+export const MAX_NOTE_LENGTH = 500;
+
+export interface EngineOptions {
+  show: Show;
+  now?: () => number;
+  /** Resume point; ignored unless the cueId exists in the show. */
+  initial?: { cueId?: unknown; blackout?: unknown } | null;
+  /** Called after every state change with the new full state. */
+  onChange?: (state: StateMessage, persisted: PersistedState) => void;
+  /** Called when a rehearsal duration is recorded. `timings` is the cumulative table. */
+  onTimings?: (timings: Timings) => void;
+  /** Existing timings to append to. */
+  timings?: Timings;
+}
+
+/** Showtime state machine. No I/O: persistence and broadcast are callbacks. */
+export class Engine {
+  private readonly show: Show;
+  private readonly now: () => number;
+  private readonly onChange?: EngineOptions['onChange'];
+  private readonly onTimings?: EngineOptions['onTimings'];
+  private readonly timings: Timings;
+  private cue = 0;
+  private blackout = false;
+  private note: string | null = null;
+  private rehearsal = false;
+  private seq = 1;
+  private liveSince: number;
+
+  constructor(opts: EngineOptions) {
+    this.show = opts.show;
+    this.now = opts.now ?? Date.now;
+    this.onChange = opts.onChange;
+    this.onTimings = opts.onTimings;
+    this.timings = opts.timings ?? {};
+    const id = opts.initial?.cueId;
+    if (typeof id === 'string') {
+      const idx = this.show.cues.findIndex((c) => c.id === id);
+      if (idx >= 0) {
+        this.cue = idx;
+        this.blackout = opts.initial?.blackout === true;
+      }
+    }
+    this.liveSince = this.now();
+  }
+
+  get cueCount(): number {
+    return this.show.cues.length;
+  }
+
+  state(): StateMessage {
+    return {
+      t: 'state',
+      cue: this.cue,
+      cueId: this.show.cues[this.cue]!.id,
+      blackout: this.blackout,
+      note: this.note,
+      rehearsal: this.rehearsal,
+      seq: this.seq,
+      ts: this.now(),
+    };
+  }
+
+  persisted(): PersistedState {
+    return {
+      showTitle: this.show.production.title,
+      cueId: this.show.cues[this.cue]!.id,
+      blackout: this.blackout,
+    };
+  }
+
+  private changed(): ApplyResult {
+    this.seq++;
+    this.onChange?.(this.state(), this.persisted());
+    return { ok: true, changed: true };
+  }
+
+  private moveTo(index: number, forwardByNext: boolean): ApplyResult {
+    const target = Math.max(0, Math.min(this.cueCount - 1, index));
+    if (target === this.cue) return { ok: true, changed: false };
+    const t = this.now();
+    if (forwardByNext && this.rehearsal) {
+      const id = this.show.cues[this.cue]!.id;
+      const ms = Math.max(1, Math.round(t - this.liveSince));
+      (this.timings[id] ??= []).push(ms);
+      this.onTimings?.(this.timings);
+    }
+    this.cue = target;
+    this.liveSince = t;
+    this.note = null;
+    return this.changed();
+  }
+
+  /** Validate and apply a client message (already JSON-parsed). */
+  apply(msg: unknown): ApplyResult {
+    if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) {
+      return { ok: false, message: 'command must be a JSON object' };
+    }
+    const m = msg as Record<string, unknown>;
+    switch (m.t) {
+      case 'next':
+        return this.moveTo(this.cue + 1, true);
+      case 'prev':
+        return this.moveTo(this.cue - 1, false);
+      case 'goto': {
+        if (typeof m.cueId === 'string') {
+          const idx = this.show.cues.findIndex((c) => c.id === m.cueId);
+          if (idx < 0) return { ok: false, message: `unknown cueId ${m.cueId}` };
+          return this.moveTo(idx, false);
+        }
+        if (typeof m.cue === 'number' && Number.isInteger(m.cue)) return this.moveTo(m.cue, false);
+        return { ok: false, message: 'goto needs an integer "cue" or a string "cueId"' };
+      }
+      case 'blackout':
+        this.blackout = !this.blackout;
+        return this.changed();
+      case 'note': {
+        if (m.text !== null && typeof m.text !== 'string') {
+          return { ok: false, message: 'note "text" must be a string or null' };
+        }
+        const text = m.text === null ? null : m.text.trim() === '' ? null : m.text.trim();
+        if (text !== null && text.length > MAX_NOTE_LENGTH) {
+          return { ok: false, message: `note too long (max ${MAX_NOTE_LENGTH} characters)` };
+        }
+        if (text === this.note) return { ok: true, changed: false };
+        this.note = text;
+        return this.changed();
+      }
+      case 'rehearsal': {
+        if (typeof m.on !== 'boolean') return { ok: false, message: 'rehearsal needs boolean "on"' };
+        if (m.on === this.rehearsal) return { ok: true, changed: false };
+        this.rehearsal = m.on;
+        // Time only what is performed under rehearsal: start the stopwatch now.
+        this.liveSince = this.now();
+        return this.changed();
+      }
+      default:
+        return { ok: false, message: `unknown command ${JSON.stringify(m.t)}` };
+    }
+  }
+}

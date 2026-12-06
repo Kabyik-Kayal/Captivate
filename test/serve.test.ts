@@ -1,0 +1,353 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import { parseCue } from '../src/format/parse-cue.js';
+import { startServer, type RunningServer } from '../src/serve/server.js';
+
+const show = parseCue(readFileSync('shows/sample.cue.txt', 'utf8')).show;
+
+class Client {
+  msgs: any[] = [];
+  private waiters: (() => void)[] = [];
+  constructor(public ws: WebSocket) {
+    ws.on('message', (d) => {
+      this.msgs.push(JSON.parse(d.toString()));
+      this.waiters.splice(0).forEach((w) => w());
+    });
+  }
+  static async connect(url: string): Promise<Client> {
+    const ws = new WebSocket(url);
+    const c = new Client(ws);
+    await new Promise<void>((ok, fail) => {
+      ws.once('open', ok);
+      ws.once('error', fail);
+    });
+    return c;
+  }
+  async until(pred: (msgs: any[]) => boolean, ms = 2000): Promise<void> {
+    const end = Date.now() + ms;
+    while (!pred(this.msgs)) {
+      if (Date.now() > end) throw new Error('timeout; got ' + JSON.stringify(this.msgs));
+      await new Promise<void>((r) => {
+        this.waiters.push(r);
+        setTimeout(r, 50);
+      });
+    }
+  }
+  of(t: string): any[] {
+    return this.msgs.filter((m) => m.t === t);
+  }
+  last(t: string): any {
+    return this.of(t).at(-1);
+  }
+  send(m: unknown) {
+    this.ws.send(typeof m === 'string' ? m : JSON.stringify(m));
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+const open: { close(): unknown }[] = [];
+afterEach(async () => {
+  for (const o of open.splice(0)) await o.close();
+});
+
+async function boot(extra: Partial<Parameters<typeof startServer>[0]> = {}): Promise<RunningServer> {
+  const s = await startServer({ show, port: 0, host: '127.0.0.1', ...extra });
+  open.push(s);
+  return s;
+}
+async function client(s: RunningServer, query = ''): Promise<Client> {
+  const c = await Client.connect(`ws://127.0.0.1:${s.port}/ws${query}`);
+  open.push(c);
+  return c;
+}
+const tmp = () => mkdtempSync(join(tmpdir(), 'serve-'));
+const lastIdx = show.cues.length - 1;
+
+describe('server protocol', () => {
+  it('sends show then state on connect', async () => {
+    const s = await boot();
+    const v = await client(s);
+    await v.until((m) => m.length >= 3);
+    expect(v.msgs[0].t).toBe('show');
+    expect(v.msgs[0].show.production.title).toBe(show.production.title);
+    expect(v.msgs[1]).toMatchObject({ t: 'state', cue: 0, cueId: show.cues[0]!.id, blackout: false, note: null, rehearsal: false });
+    expect(typeof v.msgs[1].seq).toBe('number');
+    expect(typeof v.msgs[1].ts).toBe('number');
+    expect(v.msgs[2]).toEqual({ t: 'clients', n: 1 });
+  });
+
+  it('broadcasts full state with increasing seq to every client', async () => {
+    const s = await boot();
+    const op = await client(s);
+    const other = await client(s);
+    await op.until((m) => m.length >= 3);
+    await other.until((m) => m.length >= 3);
+    op.send({ t: 'next' });
+    op.send({ t: 'next' });
+    op.send({ t: 'prev' });
+    op.send({ t: 'goto', cue: 3 });
+    op.send({ t: 'goto', cueId: show.cues[2]!.id });
+    op.send({ t: 'blackout' });
+    op.send({ t: 'note', text: '[actor laughs]' });
+    await other.until((m) => m.filter((x) => x.t === 'state').length >= 8);
+    const states = other.of('state');
+    const seqs = states.map((x) => x.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+    expect(states.slice(1).map((x) => x.cue)).toEqual([1, 2, 1, 3, 2, 2, 2]);
+    expect(states.at(-1)).toMatchObject({ cue: 2, cueId: show.cues[2]!.id, blackout: true, note: '[actor laughs]' });
+    expect(op.last('state')).toEqual(other.last('state'));
+  });
+
+  it('clamps at the first and last cue', async () => {
+    const s = await boot();
+    const op = await client(s);
+    await op.until((m) => m.length >= 3);
+    op.send({ t: 'prev' });
+    op.send({ t: 'goto', cue: 9999 });
+    await op.until((m) => m.at(-1)?.cue === lastIdx);
+    op.send({ t: 'next' });
+    op.send({ t: 'goto', cue: -5 });
+    await op.until((m) => m.at(-1)?.cue === 0);
+    expect(s.engine.state().cue).toBe(0);
+    // No-op commands do not advance seq.
+    const seq = s.engine.state().seq;
+    op.send({ t: 'prev' });
+    await op.until((m) => m.filter((x) => x.t === 'state').length >= 6);
+    expect(s.engine.state().seq).toBe(seq);
+  });
+
+  it('clears the note on cue change', async () => {
+    const s = await boot();
+    const op = await client(s);
+    op.send({ t: 'note', text: 'hello' });
+    await op.until((m) => m.at(-1)?.note === 'hello');
+    op.send({ t: 'next' });
+    await op.until((m) => m.at(-1)?.cue === 1);
+    expect(op.last('state').note).toBeNull();
+    op.send({ t: 'note', text: 'again' });
+    op.send({ t: 'note', text: null });
+    await op.until((m) => m.at(-1)?.t === 'state' && m.at(-1).note === null && m.filter((x) => x.t === 'state').length >= 5);
+  });
+
+  it('answers an unknown or malformed command with an error to the sender only', async () => {
+    const s = await boot();
+    const op = await client(s);
+    const other = await client(s);
+    await other.until((m) => m.length >= 3);
+    const before = other.msgs.length;
+    op.send({ t: 'explode' });
+    op.send('not json');
+    op.send({ t: 'goto', cueId: 'C9999' });
+    op.send({ t: 'rehearsal', on: 'yes' });
+    op.send([1]);
+    await op.until((m) => m.filter((x) => x.t === 'error').length === 5);
+    expect(op.of('error').every((e) => typeof e.message === 'string')).toBe(true);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(other.msgs.length).toBe(before);
+    expect(s.engine.state().seq).toBe(1);
+  });
+
+  it('reports client count changes', async () => {
+    const s = await boot();
+    const a = await client(s);
+    const b = await client(s);
+    await a.until((m) => m.at(-1)?.t === 'clients' && m.at(-1).n === 2);
+    b.close();
+    await a.until((m) => m.at(-1)?.t === 'clients' && m.at(-1).n === 1);
+  });
+
+  it('rejects commands from a non-loopback viewer and accepts a token holder', async () => {
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .find((a) => a && a.family === 'IPv4' && !a.internal)?.address;
+    if (!lan) return; // no LAN interface on this machine
+    const s = await boot({ host: '0.0.0.0', operatorToken: 'sekret' });
+    const viewer = await Client.connect(`ws://${lan}:${s.port}/ws`);
+    open.push(viewer);
+    viewer.send({ t: 'next' });
+    await viewer.until((m) => m.some((x) => x.t === 'error'));
+    expect(s.engine.state().cue).toBe(0);
+    const wrong = await Client.connect(`ws://${lan}:${s.port}/ws?token=bad`);
+    open.push(wrong);
+    wrong.send({ t: 'next' });
+    await wrong.until((m) => m.some((x) => x.t === 'error'));
+    const op = await Client.connect(`ws://${lan}:${s.port}/ws?token=sekret`);
+    open.push(op);
+    op.send({ t: 'next' });
+    await op.until((m) => m.at(-1)?.cue === 1);
+    const page = await fetch(`http://${lan}:${s.port}/operator/`);
+    expect(page.status).toBe(403);
+    expect((await fetch(`http://${lan}:${s.port}/operator/?token=sekret`)).status).toBe(200);
+    expect((await fetch(`http://${lan}:${s.port}/operator/?token=bad`)).status).toBe(403);
+  });
+
+  it('downgrades a loopback socket sent from a foreign web origin to viewer', async () => {
+    const s = await boot();
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws`, { headers: { Origin: 'http://evil.example' } });
+    const c = new Client(ws);
+    open.push(c);
+    await new Promise((r) => ws.once('open', r));
+    c.send({ t: 'next' });
+    await c.until((m) => m.some((x) => x.t === 'error'));
+    expect(s.engine.state().cue).toBe(0);
+  });
+});
+
+describe('server http', () => {
+  it('serves /operator/ on loopback with no-store and correct types', async () => {
+    const s = await boot();
+    const base = `http://127.0.0.1:${s.port}`;
+    const page = await fetch(`${base}/operator/`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(await page.text()).toContain('operator.js');
+    const js = await fetch(`${base}/operator/operator.js`);
+    expect(js.headers.get('content-type')).toContain('text/javascript');
+    expect((await fetch(`${base}/shared/client.js`)).status).toBe(200);
+    expect((await fetch(`${base}/operator/operator.css`)).headers.get('content-type')).toContain('text/css');
+    expect((await fetch(`${base}/operator`, { redirect: 'manual' })).status).toBe(302);
+  });
+
+  it('serves /health', async () => {
+    const s = await boot();
+    const c = await client(s);
+    await c.until((m) => m.length >= 3);
+    const r = await fetch(`http://127.0.0.1:${s.port}/health`);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(await r.json()).toEqual({ ok: true, clients: 1, cue: 0, cueId: show.cues[0]!.id });
+  });
+
+  it('404s unknown paths and refuses traversal', async () => {
+    const s = await boot();
+    const base = `http://127.0.0.1:${s.port}`;
+    for (const p of ['/', '/nope', '/operator/missing.js', '/shared/', '/%2e%2e/package.json', '/operator/..%2f..%2fpackage.json', '/operator/%00']) {
+      const r = await fetch(base + p);
+      expect(r.status, p).toBe(404);
+      expect(r.headers.get('cache-control')).toBe('no-store');
+    }
+    const raw = await new Promise<string>((ok) => {
+      import('node:net').then(({ connect }) => {
+        const sock = connect(s.port, '127.0.0.1', () => sock.write('GET /../package.json HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'));
+        let buf = '';
+        sock.on('data', (d) => (buf += d));
+        sock.on('close', () => ok(buf));
+      });
+    });
+    expect(raw.startsWith('HTTP/1.1 404')).toBe(true);
+  });
+});
+
+describe('persistence', () => {
+  it('resumes at the same cue after restart', async () => {
+    const dir = tmp();
+    const statePath = join(dir, 'x.state.json');
+    const a = await startServer({ show, port: 0, host: '127.0.0.1', statePath });
+    const op = await Client.connect(`ws://127.0.0.1:${a.port}/ws`);
+    op.send({ t: 'goto', cue: 3 });
+    op.send({ t: 'blackout' });
+    await op.until((m) => m.at(-1)?.blackout === true);
+    expect(JSON.parse(readFileSync(statePath, 'utf8'))).toEqual({
+      showTitle: show.production.title,
+      cueId: show.cues[3]!.id,
+      blackout: true,
+    });
+    op.close();
+    await a.close();
+    const b = await startServer({ show, port: 0, host: '127.0.0.1', statePath });
+    open.push(b);
+    const v = await client(b);
+    await v.until((m) => m.some((x) => x.t === 'state'));
+    expect(v.last('state')).toMatchObject({ cue: 3, cueId: show.cues[3]!.id, blackout: true });
+  });
+
+  it('starts at cue 0 for an unknown cueId or a corrupt state file', async () => {
+    const dir = tmp();
+    const statePath = join(dir, 'y.state.json');
+    writeFileSync(statePath, JSON.stringify({ showTitle: 'x', cueId: 'C9999', blackout: true }));
+    const s = await boot({ statePath });
+    expect(s.engine.state()).toMatchObject({ cue: 0, blackout: false });
+    await s.close();
+    writeFileSync(statePath, '{oops');
+    const s2 = await boot({ statePath });
+    expect(s2.engine.state().cue).toBe(0);
+  });
+});
+
+describe('rehearsal timings', () => {
+  it('records elapsed ms per cue only while rehearsal is on, via next', async () => {
+    const dir = tmp();
+    const timingsPath = join(dir, 'x.timings.json');
+    let t = 1000;
+    const s = await boot({ timingsPath, now: () => t });
+    const op = await client(s);
+    await op.until((m) => m.length >= 3);
+    const step = async (cmd: object, n: number) => {
+      op.send(cmd);
+      await op.until((m) => m.filter((x) => x.t === 'state').length >= n);
+    };
+    // Rehearsal off: nothing recorded.
+    t += 5000;
+    await step({ t: 'next' }, 2);
+    expect(existsSync(timingsPath)).toBe(false);
+    // On: cue 1 live from now.
+    await step({ t: 'rehearsal', on: true }, 3);
+    t += 2500;
+    await step({ t: 'next' }, 4); // cue1 -> 2: 2500
+    t += 1200;
+    await step({ t: 'next' }, 5); // cue2 -> 3: 1200
+    t += 700;
+    await step({ t: 'prev' }, 6); // prev: not recorded
+    t += 400;
+    await step({ t: 'goto', cue: 0 }, 7); // goto: not recorded
+    t += 3000;
+    await step({ t: 'next' }, 8); // cue0 -> 1: 3000
+    t += 100;
+    await step({ t: 'rehearsal', on: false }, 9);
+    t += 9000;
+    await step({ t: 'next' }, 10); // off: not recorded
+    const cues = show.cues;
+    expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({
+      [cues[1]!.id]: [2500],
+      [cues[2]!.id]: [1200],
+      [cues[0]!.id]: [3000],
+    });
+    expect(existsSync(timingsPath + '.tmp')).toBe(false);
+  });
+
+  it('appends to an existing timings file', async () => {
+    const dir = tmp();
+    const timingsPath = join(dir, 'z.timings.json');
+    writeFileSync(timingsPath, JSON.stringify({ [show.cues[0]!.id]: [111] }));
+    let t = 0;
+    const s = await boot({ timingsPath, now: () => t });
+    s.engine.apply({ t: 'rehearsal', on: true });
+    t = 400;
+    s.engine.apply({ t: 'next' });
+    expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({ [show.cues[0]!.id]: [111, 400] });
+  });
+});
+
+describe('serve command', () => {
+  const run = (...a: string[]) =>
+    spawnSync(process.execPath, ['--import', 'tsx', 'src/bin.ts', ...a], { encoding: 'utf8' });
+
+  it('refuses a show with checker errors (exit 1) and does not listen', () => {
+    const r = run('serve', 'test/fixtures/bad.cue.txt', '--port', '0');
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/ZONE|CAST|TRACKS|CONTRAST/);
+  });
+
+  it('exits 2 on usage errors', () => {
+    expect(run('serve').status).toBe(2);
+    expect(run('serve', 'shows/sample.cue.txt', '--port', 'abc').status).toBe(2);
+    expect(run('serve', 'missing.cue.txt').status).toBe(2);
+  });
+});

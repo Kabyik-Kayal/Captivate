@@ -31,6 +31,10 @@ export type Command =
 export type ApplyResult = { ok: true; changed: boolean } | { ok: false; message: string };
 
 export const MAX_NOTE_LENGTH = 500;
+/** Samples shorter than this are misfires, not performances, and are not recorded. */
+export const MIN_SAMPLE_MS = 500;
+/** A `prev` this soon after a recording `next` is a correction: the sample is removed again. */
+export const UNDO_WINDOW_MS = 5000;
 
 export interface EngineOptions {
   show: Show;
@@ -58,6 +62,8 @@ export class Engine {
   private rehearsal = false;
   private seq = 1;
   private liveSince: number;
+  /** The sample recorded by the most recent `next`, while it can still be undone. */
+  private lastSample: { id: string; at: number } | null = null;
 
   constructor(opts: EngineOptions) {
     this.show = opts.show;
@@ -107,15 +113,27 @@ export class Engine {
     return { ok: true, changed: true };
   }
 
-  private moveTo(index: number, forwardByNext: boolean): ApplyResult {
+  private moveTo(index: number, forwardByNext: boolean, undoable = false): ApplyResult {
     const target = Math.max(0, Math.min(this.cueCount - 1, index));
     if (target === this.cue) return { ok: true, changed: false };
     const t = this.now();
+    const undo = this.lastSample;
+    this.lastSample = null;
     if (forwardByNext && this.rehearsal) {
       const id = this.show.cues[this.cue]!.id;
-      const ms = Math.max(1, Math.round(t - this.liveSince));
-      (this.timings[id] ??= []).push(ms);
-      this.onTimings?.(this.timings);
+      const ms = Math.round(t - this.liveSince);
+      if (ms >= MIN_SAMPLE_MS) {
+        (this.timings[id] ??= []).push(ms);
+        this.lastSample = { id, at: t };
+        this.onTimings?.(this.timings);
+      }
+    } else if (undoable && undo && t - undo.at < UNDO_WINDOW_MS) {
+      const samples = this.timings[undo.id];
+      if (samples) {
+        samples.pop();
+        if (samples.length === 0) delete this.timings[undo.id];
+        this.onTimings?.(this.timings);
+      }
     }
     this.cue = target;
     this.liveSince = t;
@@ -133,7 +151,7 @@ export class Engine {
       case 'next':
         return this.moveTo(this.cue + 1, true);
       case 'prev':
-        return this.moveTo(this.cue - 1, false);
+        return this.moveTo(this.cue - 1, false, true);
       case 'goto': {
         if (typeof m.cueId === 'string') {
           const idx = this.show.cues.findIndex((c) => c.id === m.cueId);

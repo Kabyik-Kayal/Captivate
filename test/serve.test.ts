@@ -6,6 +6,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { parseCue } from '../src/format/parse-cue.js';
+import { Engine } from '../src/serve/engine.js';
 import { needsOperatorGate, resolveStatic, startServer, type RunningServer } from '../src/serve/server.js';
 
 const show = parseCue(readFileSync('shows/sample.cue.txt', 'utf8')).show;
@@ -363,8 +364,8 @@ describe('rehearsal timings', () => {
     await step({ t: 'next' }, 4); // cue1 -> 2: 2500
     t += 1200;
     await step({ t: 'next' }, 5); // cue2 -> 3: 1200
-    t += 700;
-    await step({ t: 'prev' }, 6); // prev: not recorded
+    t += 6000;
+    await step({ t: 'prev' }, 6); // prev: not recorded (and too late to undo a sample)
     t += 400;
     await step({ t: 'goto', cue: 0 }, 7); // goto: not recorded
     t += 3000;
@@ -389,9 +390,87 @@ describe('rehearsal timings', () => {
     let t = 0;
     const s = await boot({ timingsPath, now: () => t });
     s.engine.apply({ t: 'rehearsal', on: true });
-    t = 400;
+    t = 900;
     s.engine.apply({ t: 'next' });
-    expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({ [show.cues[0]!.id]: [111, 400] });
+    expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({ [show.cues[0]!.id]: [111, 900] });
+  });
+});
+
+describe('rehearsal misfires', () => {
+  const setup = () => {
+    const calls: number[] = [];
+    let t = 0;
+    const timings: Record<string, number[]> = {};
+    const engine = new Engine({ show, now: () => t, timings, onTimings: () => calls.push(Object.keys(timings).length) });
+    engine.apply({ t: 'rehearsal', on: true });
+    return { engine, timings, calls, advance: (ms: number) => (t += ms) };
+  };
+  const id0 = show.cues[0]!.id;
+
+  it('ignores samples under 500 ms', () => {
+    const { engine, timings, calls, advance } = setup();
+    advance(499);
+    engine.apply({ t: 'next' });
+    expect(timings).toEqual({});
+    expect(calls).toEqual([]);
+    advance(500);
+    engine.apply({ t: 'next' });
+    expect(timings[show.cues[1]!.id]).toEqual([500]);
+  });
+
+  it('removes the sample again when prev follows within 5 s', () => {
+    const { engine, timings, calls, advance } = setup();
+    advance(2000);
+    engine.apply({ t: 'next' });
+    expect(timings[id0]).toEqual([2000]);
+    advance(4999);
+    engine.apply({ t: 'prev' });
+    expect(timings).toEqual({});
+    expect(calls).toEqual([1, 0]);
+  });
+
+  it('only pops the misfired sample and keeps earlier ones', () => {
+    const { engine, timings, advance } = setup();
+    timings[id0] = [1111];
+    advance(2000);
+    engine.apply({ t: 'next' });
+    advance(100);
+    engine.apply({ t: 'prev' });
+    expect(timings[id0]).toEqual([1111]);
+  });
+
+  it('keeps the sample when prev comes after 5 s, after goto, or twice', () => {
+    const a = setup();
+    a.advance(2000);
+    a.engine.apply({ t: 'next' });
+    a.advance(5000);
+    a.engine.apply({ t: 'prev' });
+    expect(a.timings[id0]).toEqual([2000]);
+    const b = setup();
+    b.advance(2000);
+    b.engine.apply({ t: 'next' });
+    b.engine.apply({ t: 'goto', cue: 3 });
+    b.advance(10);
+    b.engine.apply({ t: 'prev' });
+    expect(b.timings[id0]).toEqual([2000]);
+    const c = setup();
+    c.advance(2000);
+    c.engine.apply({ t: 'next' });
+    c.advance(600);
+    c.engine.apply({ t: 'next' });
+    c.engine.apply({ t: 'prev' }); // undoes only the latest
+    c.engine.apply({ t: 'prev' }); // nothing further to undo
+    expect(c.timings[id0]).toEqual([2000]);
+    expect(c.timings[show.cues[1]!.id]).toBeUndefined();
+  });
+
+  it('does not undo when nothing was recorded', () => {
+    const { engine, timings, calls, advance } = setup();
+    advance(100);
+    engine.apply({ t: 'next' });
+    engine.apply({ t: 'prev' });
+    expect(timings).toEqual({});
+    expect(calls).toEqual([]);
   });
 });
 

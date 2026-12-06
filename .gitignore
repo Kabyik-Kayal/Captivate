@@ -12,6 +12,8 @@ scripts/
 # Runtime state
 state.json
 timings.json
+*.state.json
+*.timings.json
 review_flags.md
 
 # Environment and local settings

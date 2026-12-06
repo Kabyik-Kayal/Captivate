@@ -16,13 +16,16 @@
     "typecheck": "tsc --noEmit",
     "check": "tsx src/bin.ts check",
     "compile": "tsx src/bin.ts compile",
+    "serve": "tsx src/bin.ts serve",
     "author": "node tools/author.mjs"
   },
   "dependencies": {
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",
     "tsx": "^4.23.15",

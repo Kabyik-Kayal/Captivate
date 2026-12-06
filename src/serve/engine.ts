@@ -1,5 +1,5 @@
 import type { Show } from '../schema.js';
-import type { Timings } from '../timings.js';
+import { cueFingerprint, emptyTimings, type Timings } from '../timings.js';
 
 /** Full state, broadcast to every client on every change (never a diff). */
 export interface StateMessage {
@@ -72,7 +72,7 @@ export class Engine {
     this.now = opts.now ?? Date.now;
     this.onChange = opts.onChange;
     this.onTimings = opts.onTimings;
-    this.timings = opts.timings ?? {};
+    this.timings = opts.timings ?? emptyTimings();
     const id = opts.initial?.cueId;
     if (typeof id === 'string') {
       const idx = this.show.cues.findIndex((c) => c.id === id);
@@ -129,8 +129,13 @@ export class Engine {
   private recordSample(t: number): boolean {
     const ms = Math.round(this.liveMs(t));
     if (ms < MIN_SAMPLE_MS) return false;
-    const id = this.show.cues[this.cue]!.id;
-    (this.timings[id] ??= []).push(ms);
+    const cue = this.show.cues[this.cue]!;
+    const id = cue.id;
+    // Samples recorded for different text (ids are not stable) must not mix with new ones.
+    const fp = cueFingerprint(cue);
+    let entry = this.timings.cues[id];
+    if (!entry || entry.fp !== fp) entry = this.timings.cues[id] = { fp, ms: [] };
+    entry.ms.push(ms);
     this.lastSample = { id, at: t };
     this.onTimings?.(this.timings);
     return true;
@@ -145,10 +150,10 @@ export class Engine {
     if (forwardByNext && this.rehearsal) {
       this.recordSample(t);
     } else if (undoable && undo && t - undo.at < UNDO_WINDOW_MS) {
-      const samples = this.timings[undo.id];
-      if (samples) {
-        samples.pop();
-        if (samples.length === 0) delete this.timings[undo.id];
+      const entry = this.timings.cues[undo.id];
+      if (entry) {
+        entry.ms.pop();
+        if (entry.ms.length === 0) delete this.timings.cues[undo.id];
         this.onTimings?.(this.timings);
       }
     }

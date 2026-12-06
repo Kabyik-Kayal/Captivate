@@ -6,6 +6,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { parseCue } from '../src/format/parse-cue.js';
+import { cueFingerprint, emptyTimings } from '../src/timings.js';
 import { Engine } from '../src/serve/engine.js';
 import { needsOperatorGate, resolveStatic, startServer, type RunningServer } from '../src/serve/server.js';
 
@@ -375,10 +376,10 @@ describe('rehearsal timings', () => {
     t += 9000;
     await step({ t: 'next' }, 10); // off: not recorded
     const cues = show.cues;
+    const entry = (i: number, ms: number[]) => ({ fp: cueFingerprint(cues[i]!), ms });
     expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({
-      [cues[1]!.id]: [2500],
-      [cues[2]!.id]: [1200],
-      [cues[0]!.id]: [3000],
+      version: 2,
+      cues: { [cues[1]!.id]: entry(1, [2500]), [cues[2]!.id]: entry(2, [1200]), [cues[0]!.id]: entry(0, [3000]) },
     });
     expect(existsSync(timingsPath + '.tmp')).toBe(false);
   });
@@ -386,13 +387,17 @@ describe('rehearsal timings', () => {
   it('appends to an existing timings file', async () => {
     const dir = tmp();
     const timingsPath = join(dir, 'z.timings.json');
-    writeFileSync(timingsPath, JSON.stringify({ [show.cues[0]!.id]: [111] }));
+    const fp = cueFingerprint(show.cues[0]!);
+    writeFileSync(timingsPath, JSON.stringify({ version: 2, cues: { [show.cues[0]!.id]: { fp, ms: [111] } } }));
     let t = 0;
     const s = await boot({ timingsPath, now: () => t });
     s.engine.apply({ t: 'rehearsal', on: true });
     t = 900;
     s.engine.apply({ t: 'next' });
-    expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({ [show.cues[0]!.id]: [111, 900] });
+    expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({
+      version: 2,
+      cues: { [show.cues[0]!.id]: { fp, ms: [111, 900] } },
+    });
   });
 });
 
@@ -400,8 +405,8 @@ describe('rehearsal misfires', () => {
   const setup = () => {
     const calls: number[] = [];
     let t = 0;
-    const timings: Record<string, number[]> = {};
-    const engine = new Engine({ show, now: () => t, timings, onTimings: () => calls.push(Object.keys(timings).length) });
+    const timings = emptyTimings();
+    const engine = new Engine({ show, now: () => t, timings, onTimings: () => calls.push(Object.keys(timings.cues).length) });
     engine.apply({ t: 'rehearsal', on: true });
     return { engine, timings, calls, advance: (ms: number) => (t += ms) };
   };
@@ -411,32 +416,32 @@ describe('rehearsal misfires', () => {
     const { engine, timings, calls, advance } = setup();
     advance(499);
     engine.apply({ t: 'next' });
-    expect(timings).toEqual({});
+    expect(timings.cues).toEqual({});
     expect(calls).toEqual([]);
     advance(500);
     engine.apply({ t: 'next' });
-    expect(timings[show.cues[1]!.id]).toEqual([500]);
+    expect(timings.cues[show.cues[1]!.id]?.ms).toEqual([500]);
   });
 
   it('removes the sample again when prev follows within 5 s', () => {
     const { engine, timings, calls, advance } = setup();
     advance(2000);
     engine.apply({ t: 'next' });
-    expect(timings[id0]).toEqual([2000]);
+    expect(timings.cues[id0]?.ms).toEqual([2000]);
     advance(4999);
     engine.apply({ t: 'prev' });
-    expect(timings).toEqual({});
+    expect(timings.cues).toEqual({});
     expect(calls).toEqual([1, 0]);
   });
 
   it('only pops the misfired sample and keeps earlier ones', () => {
     const { engine, timings, advance } = setup();
-    timings[id0] = [1111];
+    timings.cues[id0] = { fp: cueFingerprint(show.cues[0]!), ms: [1111] };
     advance(2000);
     engine.apply({ t: 'next' });
     advance(100);
     engine.apply({ t: 'prev' });
-    expect(timings[id0]).toEqual([1111]);
+    expect(timings.cues[id0]?.ms).toEqual([1111]);
   });
 
   it('keeps the sample when prev comes after 5 s, after goto, or twice', () => {
@@ -445,14 +450,14 @@ describe('rehearsal misfires', () => {
     a.engine.apply({ t: 'next' });
     a.advance(5000);
     a.engine.apply({ t: 'prev' });
-    expect(a.timings[id0]).toEqual([2000]);
+    expect(a.timings.cues[id0]?.ms).toEqual([2000]);
     const b = setup();
     b.advance(2000);
     b.engine.apply({ t: 'next' });
     b.engine.apply({ t: 'goto', cue: 3 });
     b.advance(10);
     b.engine.apply({ t: 'prev' });
-    expect(b.timings[id0]).toEqual([2000]);
+    expect(b.timings.cues[id0]?.ms).toEqual([2000]);
     const c = setup();
     c.advance(2000);
     c.engine.apply({ t: 'next' });
@@ -460,8 +465,8 @@ describe('rehearsal misfires', () => {
     c.engine.apply({ t: 'next' });
     c.engine.apply({ t: 'prev' }); // undoes only the latest
     c.engine.apply({ t: 'prev' }); // nothing further to undo
-    expect(c.timings[id0]).toEqual([2000]);
-    expect(c.timings[show.cues[1]!.id]).toBeUndefined();
+    expect(c.timings.cues[id0]?.ms).toEqual([2000]);
+    expect(c.timings.cues[show.cues[1]!.id]?.ms).toBeUndefined();
   });
 
   it('does not undo when nothing was recorded', () => {
@@ -469,7 +474,7 @@ describe('rehearsal misfires', () => {
     advance(100);
     engine.apply({ t: 'next' });
     engine.apply({ t: 'prev' });
-    expect(timings).toEqual({});
+    expect(timings.cues).toEqual({});
     expect(calls).toEqual([]);
   });
 });
@@ -477,7 +482,7 @@ describe('rehearsal misfires', () => {
 describe('rehearsal stopwatch', () => {
   const setup = () => {
     let t = 0;
-    const timings: Record<string, number[]> = {};
+    const timings = emptyTimings();
     const engine = new Engine({ show, now: () => t, timings });
     engine.apply({ t: 'rehearsal', on: true });
     return { engine, timings, advance: (ms: number) => (t += ms) };
@@ -491,7 +496,7 @@ describe('rehearsal stopwatch', () => {
     engine.apply({ t: 'blackout' });
     advance(2000);
     engine.apply({ t: 'next' });
-    expect(timings[show.cues[0]!.id]).toEqual([3000]);
+    expect(timings.cues[show.cues[0]!.id]?.ms).toEqual([3000]);
   });
 
   it('handles several blackout intervals and a cue change while dark', () => {
@@ -504,31 +509,62 @@ describe('rehearsal stopwatch', () => {
     engine.apply({ t: 'blackout' });
     advance(800);
     engine.apply({ t: 'next' });
-    expect(timings[show.cues[0]!.id]).toEqual([700]);
-    expect(timings[show.cues[1]!.id]).toEqual([800]);
+    expect(timings.cues[show.cues[0]!.id]?.ms).toEqual([700]);
+    expect(timings.cues[show.cues[1]!.id]?.ms).toEqual([800]);
   });
 
   it('records the current cue when rehearsal is switched off', () => {
     const { engine, timings, advance } = setup();
     advance(1500);
     engine.apply({ t: 'rehearsal', on: false });
-    expect(timings[show.cues[0]!.id]).toEqual([1500]);
+    expect(timings.cues[show.cues[0]!.id]?.ms).toEqual([1500]);
     advance(5000);
     engine.apply({ t: 'next' });
-    expect(timings[show.cues[0]!.id]).toEqual([1500]);
+    expect(timings.cues[show.cues[0]!.id]?.ms).toEqual([1500]);
   });
 
   it('applies the floor and blackout rules to the final cue sample', () => {
     const a = setup();
     a.advance(499);
     a.engine.apply({ t: 'rehearsal', on: false });
-    expect(a.timings).toEqual({});
+    expect(a.timings.cues).toEqual({});
     const b = setup();
     b.advance(400);
     b.engine.apply({ t: 'blackout' });
     b.advance(60_000);
     b.engine.apply({ t: 'rehearsal', on: false });
-    expect(b.timings).toEqual({});
+    expect(b.timings.cues).toEqual({});
+  });
+});
+
+describe('timings fingerprints', () => {
+  it('resets stored samples for a cue whose text changed before recording', async () => {
+    const dir = tmp();
+    const timingsPath = join(dir, 'fp.timings.json');
+    const id = show.cues[0]!.id;
+    writeFileSync(timingsPath, JSON.stringify({ version: 2, cues: { [id]: { fp: 'aaaaaaaaaaaa', ms: [111, 222] } } }));
+    let t = 0;
+    const s = await boot({ timingsPath, now: () => t });
+    s.engine.apply({ t: 'rehearsal', on: true });
+    t = 900;
+    s.engine.apply({ t: 'next' });
+    expect(JSON.parse(readFileSync(timingsPath, 'utf8')).cues[id]).toEqual({ fp: cueFingerprint(show.cues[0]!), ms: [900] });
+  });
+
+  it('upgrades a v1 file on first recording, dropping unverifiable samples', async () => {
+    const dir = tmp();
+    const timingsPath = join(dir, 'v1.timings.json');
+    const id = show.cues[0]!.id;
+    writeFileSync(timingsPath, JSON.stringify({ [id]: [111] }));
+    let t = 0;
+    const s = await boot({ timingsPath, now: () => t });
+    s.engine.apply({ t: 'rehearsal', on: true });
+    t = 700;
+    s.engine.apply({ t: 'next' });
+    expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual({
+      version: 2,
+      cues: { [id]: { fp: cueFingerprint(show.cues[0]!), ms: [700] } },
+    });
   });
 });
 

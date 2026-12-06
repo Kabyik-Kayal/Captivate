@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { parseTimings, type Timings } from '../timings.js';
+import { emptyTimings, parseTimings, type Timings } from '../timings.js';
 
 /** Write via temp file + rename so a crash never leaves a half-written file. */
 export function writeFileAtomic(path: string, data: string): void {
@@ -25,11 +25,11 @@ export function readJsonIfExists(path: string): unknown {
 
 export function readTimingsIfExists(path: string): Timings {
   const data = readJsonIfExists(path);
-  if (data === undefined) return {};
+  if (data === undefined) return emptyTimings();
   try {
     return parseTimings(data);
   } catch {
-    return {};
+    return emptyTimings();
   }
 }
 

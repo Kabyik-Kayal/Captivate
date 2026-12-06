@@ -45,15 +45,18 @@ function loadAndCheck(path: string, source: string, timings?: Timings): Loaded {
     }
     const first = checkShow(data);
     if (!timings || first.some((d) => d.severity === 'error')) return { show: data as Show, diagnostics: first };
-    const timed = applyTimings(data as Show, timings);
-    return { show: timed, diagnostics: checkShow(timed) };
+    const applied = applyTimings(data as Show, timings);
+    return { show: applied.show, diagnostics: [...applied.diagnostics, ...checkShow(applied.show)] };
   }
   const parsed = parseCue(source);
   // Parse errors make the show incomplete; report them alone rather than cascading noise.
   if (parsed.diagnostics.length > 0) return { diagnostics: parsed.diagnostics };
   const sourceMap: SourceMap = parsed.sourceMap;
-  const show = timings ? applyTimings(parsed.show, timings) : parsed.show;
-  return { show, diagnostics: checkShow(show, sourceMap) };
+  const applied = timings ? applyTimings(parsed.show, timings) : { show: parsed.show, diagnostics: [] };
+  const timingDiags = applied.diagnostics.map((d) =>
+    d.cueId !== undefined && sourceMap.cues[d.cueId] !== undefined ? { ...d, line: sourceMap.cues[d.cueId] } : d,
+  );
+  return { show: applied.show, diagnostics: [...timingDiags, ...checkShow(applied.show, sourceMap)] };
 }
 
 function report(path: string, diagnostics: Diagnostic[], io: Io): boolean {

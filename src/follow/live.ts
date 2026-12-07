@@ -11,6 +11,8 @@ export interface FollowInfo {
   confidence: number;
   /** Reason of the last automatic move, e.g. 'anticipate'. */
   reason?: string;
+  /** Match score (0-1) that triggered the last automatic move. */
+  moveConfidence?: number;
   /** Audio arrived in the last 2 s. */
   audio: boolean;
   /** Recent RMS level, 0-1. */
@@ -71,6 +73,7 @@ export class LiveFollow {
   private lastError: string | undefined;
   private inFlight = false;
   private lastReason: string | undefined;
+  private lastMoveConfidence: number | undefined;
   private reqTimer: ReturnType<typeof setInterval> | undefined;
   private tickTimer: ReturnType<typeof setInterval> | undefined;
   private running = false;
@@ -150,6 +153,7 @@ export class LiveFollow {
       level: Math.round((audio ? this.level : 0) * 20) / 20,
     };
     if (this.lastReason !== undefined) info.reason = this.lastReason;
+    if (this.lastMoveConfidence !== undefined) info.moveConfidence = this.lastMoveConfidence;
     if (this.lastError !== undefined) info.error = this.lastError;
     return info;
   }
@@ -167,6 +171,7 @@ export class LiveFollow {
   private apply(d: ReturnType<Follower['tick']>): void {
     if (d.action !== 'goto') return;
     this.lastReason = d.reason;
+    this.lastMoveConfidence = Math.round(d.confidence * 100) / 100;
     this.dirty = true;
     this.hooks.goto(d.cue);
   }

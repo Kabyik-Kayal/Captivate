@@ -93,6 +93,7 @@ describe('LiveFollow', () => {
     const info = st.infos.find((i) => i.reason === 'catchup')!;
     expect(info.heard).toBe(PARTIAL);
     expect(info.on).toBe(true);
+    expect(info.moveConfidence).toBeGreaterThanOrEqual(0.55);
   }, 30_000);
 
   it('prompts with the lines already spoken', async () => {

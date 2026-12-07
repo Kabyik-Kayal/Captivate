@@ -133,7 +133,7 @@ function renderFollow() {
   els.bFollow.textContent = `FOLLOW ${status.toUpperCase()}`;
   els.bFollow.title = f?.error ?? '';
   els.heardText.textContent = `heard: ${f && f.heard ? f.heard : '-'}`;
-  els.heardAuto.textContent = f && f.reason ? `auto: ${f.reason} ${Number(f.confidence ?? 0).toFixed(2)}` : '';
+  els.heardAuto.textContent = f && f.reason ? `auto: ${f.reason} ${Number(f.moveConfidence ?? 0).toFixed(2)}` : '';
 }
 renderFollow();
 

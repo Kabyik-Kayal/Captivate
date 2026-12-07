@@ -4,6 +4,7 @@ import { checkShow } from './check/index.js';
 import type { Diagnostic, SourceMap } from './diagnostics.js';
 import { parseCue } from './format/parse-cue.js';
 import type { Show } from './schema.js';
+import { runQr } from './qr.js';
 import { runServe } from './serve/cli.js';
 import { timingsReadError } from './serve/files.js';
 import { applyTimings, parseTimings, type Timings } from './timings.js';
@@ -11,6 +12,8 @@ import { applyTimings, parseTimings, type Timings } from './timings.js';
 const USAGE = `usage:
   captivate compile <in.cue.txt> [-o out.json] [--timings file.timings.json]
   captivate check <file.cue.txt | file.json> [--timings file.timings.json]
+  captivate qr [show.cue.txt | show.json] [--port 8080] [--ip <addr>] [--ssid <wifi name>] [-o lobby.html]
+    (prints the phone URL and a QR code; -o writes a printable lobby card)
   captivate serve <show.cue.txt | show.json> [--port 8080] [--host 0.0.0.0] [--operator-token <t>] [--state <path>] [--resume | --fresh]
     (default: resume only if the saved state is under 30 minutes old; --resume always continues, --fresh starts at cue 1;
      resuming anywhere but cue 1 starts in blackout, press B to bring the captions up)
@@ -93,6 +96,19 @@ export function main(argv: string[], io: Io): number | Promise<number> {
 
   if (command === 'serve') {
     return runServe(
+      rest,
+      io,
+      USAGE,
+      (path) => {
+        const source = readInput(path, io);
+        return source === undefined ? undefined : loadAndCheck(path, source);
+      },
+      formatDiagnostic,
+    );
+  }
+
+  if (command === 'qr') {
+    return runQr(
       rest,
       io,
       USAGE,

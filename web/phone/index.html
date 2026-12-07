@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Live captions</title>
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+<div id="stage">
+  <nav id="direction" aria-label="Speaker direction">
+    <span class="seg" data-seg="left">&#9664; LEFT</span>
+    <span class="seg" data-seg="center">&#9679; CENTER</span>
+    <span class="seg" data-seg="right">RIGHT &#9654;</span>
+  </nav>
+  <div id="hint" aria-hidden="true">&nbsp;</div>
+  <main id="caption" aria-live="polite"></main>
+</div>
+<div id="status">reconnecting&hellip;</div>
+
+<button id="gear" type="button" aria-label="Settings" aria-expanded="false" aria-controls="drawer">&#9881;</button>
+<section id="drawer" hidden aria-label="Settings">
+  <div class="row">
+    <label for="size">Text size <output id="size-out"></output></label>
+    <input id="size" type="range" min="16" max="44" step="1">
+  </div>
+  <div class="row">
+    <label for="dim">Brightness <output id="dim-out"></output></label>
+    <input id="dim" type="range" min="30" max="100" step="5">
+  </div>
+  <div class="row">
+    <span class="label">Text colour</span>
+    <button id="color" type="button">Amber</button>
+  </div>
+  <div class="row" id="lang-row">
+    <span class="label">Language</span>
+    <div id="langs" role="group" aria-label="Language"></div>
+  </div>
+  <button id="close" type="button">Done</button>
+</section>
+
+<button id="start" type="button">
+  <span class="big">Tap to start</span>
+  <span class="small">Keeps your screen on during the show</span>
+</button>
+<script type="module" src="phone.js"></script>
+</body>
+</html>

@@ -295,6 +295,48 @@ describe('server http', () => {
     expect((await fetch(`${base}/nope`, { redirect: 'manual' })).status).toBe(404);
   });
 
+  it('redirects / and HEAD / to /phone/ keeping the query', async () => {
+    const s = await boot();
+    const base = `http://127.0.0.1:${s.port}`;
+    const r = await fetch(`${base}/?lang=bn-IN`, { redirect: 'manual' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe('/phone/?lang=bn-IN');
+    const h = await fetch(`${base}/`, { method: 'HEAD', redirect: 'manual' });
+    expect(h.status).toBe(302);
+    expect(h.headers.get('location')).toBe('/phone/');
+  });
+
+  it('serves the phone page and the keep-awake video as video/mp4', async () => {
+    const s = await boot();
+    const base = `http://127.0.0.1:${s.port}`;
+    const page = await fetch(`${base}/phone/`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('viewport-fit=cover');
+    expect((await fetch(`${base}/phone`, { redirect: 'manual' })).status).toBe(302);
+    const v = await fetch(`${base}/phone/keepawake.mp4`);
+    expect(v.headers.get('content-type')).toBe('video/mp4');
+    expect((await v.arrayBuffer()).byteLength).toBeLessThan(10_000);
+  });
+
+  it('supports single byte ranges on static files', async () => {
+    const s = await boot();
+    const url = `http://127.0.0.1:${s.port}/shared/client.js`;
+    const full = Buffer.from(await (await fetch(url)).arrayBuffer());
+    const whole = await fetch(url);
+    expect(whole.headers.get('accept-ranges')).toBe('bytes');
+    const r = await fetch(url, { headers: { Range: 'bytes=0-9' } });
+    expect(r.status).toBe(206);
+    expect(r.headers.get('content-range')).toBe(`bytes 0-9/${full.length}`);
+    expect(Buffer.from(await r.arrayBuffer()).equals(full.subarray(0, 10))).toBe(true);
+    const open = await fetch(url, { headers: { Range: 'bytes=5-' } });
+    expect(open.status).toBe(206);
+    expect(Buffer.from(await open.arrayBuffer()).equals(full.subarray(5))).toBe(true);
+    const suffix = await fetch(url, { headers: { Range: 'bytes=-4' } });
+    expect(Buffer.from(await suffix.arrayBuffer()).equals(full.subarray(full.length - 4))).toBe(true);
+    expect((await fetch(url, { headers: { Range: `bytes=${full.length + 5}-` } })).status).toBe(416);
+    expect((await fetch(url, { headers: { Range: 'bytes=0-1,3-4' } })).status).toBe(200);
+  });
+
   it.skipIf(!lan)('serves the projector to a non-loopback viewer without a token', async () => {
     if (!lan) return;
     const s = await boot({ host: '0.0.0.0', operatorToken: 'sekret' });
@@ -318,7 +360,7 @@ describe('server http', () => {
   it('404s unknown paths and refuses traversal', async () => {
     const s = await boot();
     const base = `http://127.0.0.1:${s.port}`;
-    for (const p of ['/', '/nope', '/operator/missing.js', '/shared/', '/%2e%2e/package.json', '/operator/..%2f..%2fpackage.json', '/operator/%00']) {
+    for (const p of ['/nope', '/operator/missing.js', '/shared/', '/%2e%2e/package.json', '/operator/..%2f..%2fpackage.json', '/operator/%00']) {
       const r = await fetch(base + p);
       expect(r.status, p).toBe(404);
       expect(r.headers.get('cache-control')).toBe('no-store');

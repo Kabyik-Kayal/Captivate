@@ -50,6 +50,8 @@ const TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
 };
 
 const HEARTBEAT_MS = 15_000;
@@ -62,6 +64,26 @@ interface Client {
 function send(res: ServerResponse, status: number, type: string, body: string | Buffer): void {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
   res.end(body);
+}
+
+/** Parse a single `bytes=` range. Returns [start,end] inclusive, 'invalid' (416), or undefined (ignore header). */
+export function parseRange(header: string | undefined, size: number): [number, number] | 'invalid' | undefined {
+  if (!header) return undefined;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return undefined; // malformed or multi-range: serve whole file
+  let start: number;
+  let end: number;
+  if (m[1] === '') {
+    const n = Number(m[2]);
+    if (n === 0) return 'invalid';
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) return 'invalid';
+  return [start, end];
 }
 
 const sendText = (res: ServerResponse, status: number, text: string) =>
@@ -190,6 +212,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         JSON.stringify({ ok: true, clients: sockets.size, cue: s.cue, cueId: s.cueId }),
       );
     }
+    if (url.pathname === '/') {
+      // A typed `http://<ip>:8080` lands on the audience phone view.
+      res.writeHead(302, { Location: '/phone/' + url.search, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
     const file = resolveStatic(webRoot, url.pathname);
     // Gate by the file actually resolved, so alternate spellings (`//`, case on Windows)
     // cannot reach the console page without operator auth.
@@ -205,7 +232,30 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (!file) return sendText(res, 404, 'not found');
     try {
       const body = readFileSync(file);
-      send(res, 200, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', req.method === 'HEAD' ? '' : body);
+      const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
+      const range = parseRange(req.headers.range, body.length);
+      if (range === 'invalid') {
+        res.writeHead(416, { 'Content-Range': `bytes */${body.length}`, 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      if (range) {
+        const [a, b] = range;
+        res.writeHead(206, {
+          'Content-Type': type,
+          'Cache-Control': 'no-store',
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${a}-${b}/${body.length}`,
+          'Content-Length': b - a + 1,
+        });
+        return res.end(req.method === 'HEAD' ? undefined : body.subarray(a, b + 1));
+      }
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Cache-Control': 'no-store',
+        'Accept-Ranges': 'bytes',
+        'Content-Length': body.length,
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
     } catch {
       sendText(res, 404, 'not found');
     }

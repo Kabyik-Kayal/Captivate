@@ -4,6 +4,7 @@ import type { Diagnostic } from '../diagnostics.js';
 import type { Show } from '../schema.js';
 import { readTimingsIfExists, siblingPath } from './files.js';
 import { describeStartup, type ResumeMode } from './resume.js';
+import { phoneUrl } from '../qr.js';
 import { startServer } from './server.js';
 
 export interface ServeArgs {
@@ -50,13 +51,26 @@ export function parseServeArgs(rest: string[]): ServeArgs | string {
   return out;
 }
 
-/** Non-internal IPv4 addresses of this machine (for phone URLs / QR codes). */
-export function lanAddresses(): string[] {
-  const out: string[] = [];
-  for (const addrs of Object.values(networkInterfaces())) {
-    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+const VIRTUAL_ADAPTER = /vethernet|virtualbox|vmware|vmnet|hyper-v|wsl|docker|vbox|tailscale|zerotier|loopback/i;
+
+/**
+ * Non-internal IPv4 addresses (for phone URLs / QR codes), most likely venue network first:
+ * virtual adapters (Hyper-V, WSL, VirtualBox, VPNs) and link-local 169.254.x go last.
+ */
+export function rankLanAddresses(ifaces: NodeJS.Dict<{ family: string | number; internal: boolean; address: string }[]>): string[] {
+  const out: { address: string; rank: number }[] = [];
+  for (const [name, addrs] of Object.entries(ifaces)) {
+    for (const a of addrs ?? []) {
+      if ((a.family !== 'IPv4' && a.family !== 4) || a.internal) continue;
+      const rank = (VIRTUAL_ADAPTER.test(name) ? 1 : 0) + (a.address.startsWith('169.254.') ? 2 : 0);
+      out.push({ address: a.address, rank });
+    }
   }
-  return out;
+  return out.sort((x, y) => x.rank - y.rank).map((x) => x.address);
+}
+
+export function lanAddresses(): string[] {
+  return rankLanAddresses(networkInterfaces());
 }
 
 export interface LoadedShow {
@@ -119,6 +133,7 @@ export async function runServe(
   io.out(`Projector:        http://localhost:${server.port}/projector/\n`);
   for (const ip of lanAddresses()) {
     io.out(`LAN address:      http://${ip}:${server.port}/` + (tokenQ ? `   (operator: /operator/${tokenQ})` : '') + '\n');
+    io.out(`Phone:            ${phoneUrl(ip, server.port)}\n`);
   }
   io.out(`State file: ${statePath}\nTimings file: ${timingsPath}\n`);
   io.out(describeStartup(server.startup, server.engine.cueCount) + '\n');

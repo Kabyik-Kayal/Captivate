@@ -116,6 +116,7 @@ export async function runServe(
   const tokenQ = args.operatorToken ? `?token=${encodeURIComponent(args.operatorToken)}` : '';
   io.out(`Captivate showtime: ${loaded.show.production.title}\n`);
   io.out(`Operator console: http://localhost:${server.port}/operator/\n`);
+  io.out(`Projector:        http://localhost:${server.port}/projector/\n`);
   for (const ip of lanAddresses()) {
     io.out(`LAN address:      http://${ip}:${server.port}/` + (tokenQ ? `   (operator: /operator/${tokenQ})` : '') + '\n');
   }

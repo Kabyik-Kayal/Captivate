@@ -306,6 +306,18 @@ describe('server http', () => {
     expect(h.headers.get('location')).toBe('/phone/');
   });
 
+  it('serves the phone page and the keep-awake video as video/mp4', async () => {
+    const s = await boot();
+    const base = `http://127.0.0.1:${s.port}`;
+    const page = await fetch(`${base}/phone/`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('viewport-fit=cover');
+    expect((await fetch(`${base}/phone`, { redirect: 'manual' })).status).toBe(302);
+    const v = await fetch(`${base}/phone/keepawake.mp4`);
+    expect(v.headers.get('content-type')).toBe('video/mp4');
+    expect((await v.arrayBuffer()).byteLength).toBeLessThan(10_000);
+  });
+
   it('supports single byte ranges on static files', async () => {
     const s = await boot();
     const url = `http://127.0.0.1:${s.port}/shared/client.js`;
@@ -348,7 +360,7 @@ describe('server http', () => {
   it('404s unknown paths and refuses traversal', async () => {
     const s = await boot();
     const base = `http://127.0.0.1:${s.port}`;
-    for (const p of ['/', '/nope', '/operator/missing.js', '/shared/', '/%2e%2e/package.json', '/operator/..%2f..%2fpackage.json', '/operator/%00']) {
+    for (const p of ['/nope', '/operator/missing.js', '/shared/', '/%2e%2e/package.json', '/operator/..%2f..%2fpackage.json', '/operator/%00']) {
       const r = await fetch(base + p);
       expect(r.status, p).toBe(404);
       expect(r.headers.get('cache-control')).toBe('no-store');

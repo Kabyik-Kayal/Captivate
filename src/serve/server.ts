@@ -9,6 +9,7 @@ import { isOperator, tokensEqual } from './auth.js';
 import { Engine, type StateMessage } from './engine.js';
 import { decideStartup, type ResumeMode, type StartupInfo } from './resume.js';
 import { LiveFollow } from '../follow/live.js';
+import { isFetchablePort } from '../net/ports.js';
 import type { Recognizer } from '../follow/recognizer.js';
 import { readJsonIfExists, readTimingsIfExists, writeJsonAtomic } from './files.js';
 
@@ -382,15 +383,25 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   }, HEARTBEAT_MS);
   heartbeat.unref();
 
-  await new Promise<void>((ok, fail) => {
-    http.once('error', fail);
-    http.listen(opts.port ?? 8080, host, () => {
-      http.off('error', fail);
-      ok();
+  const listen = (p: number) =>
+    new Promise<void>((ok, fail) => {
+      http.once('error', fail);
+      http.listen(p, host, () => {
+        http.off('error', fail);
+        ok();
+      });
     });
-  });
-  const addr = http.address();
-  const port = typeof addr === 'object' && addr ? addr.port : (opts.port ?? 8080);
+  const boundPort = () => {
+    const a = http.address();
+    return typeof a === 'object' && a ? a.port : (opts.port ?? 8080);
+  };
+  await listen(opts.port ?? 8080);
+  // An OS-chosen port can be one that browsers and fetch refuse (e.g. 6667): pick again.
+  for (let i = 0; opts.port === 0 && !isFetchablePort(boundPort()) && i < 20; i++) {
+    await new Promise<void>((ok) => http.close(() => ok()));
+    await listen(0);
+  }
+  const port = boundPort();
 
   let closing: Promise<void> | undefined;
   const close = () =>

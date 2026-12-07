@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createConnection, createServer } from 'node:net';
 import { availableParallelism } from 'node:os';
+import { isFetchablePort } from '../net/ports.js';
 
 export interface Recognizer {
   /** `pcm` is 16 kHz mono signed 16-bit samples. Resolves with the raw transcript text. */
@@ -86,7 +87,7 @@ export class WhisperHttpRecognizer implements Recognizer {
   }
 }
 
-function freePort(): Promise<number> {
+function anyFreePort(): Promise<number> {
   return new Promise((ok, fail) => {
     const s = createServer();
     s.once('error', fail);
@@ -96,6 +97,15 @@ function freePort(): Promise<number> {
       s.close(() => ok(port));
     });
   });
+}
+
+/** A free local port that fetch will connect to (never one on the Fetch bad-ports list). */
+async function freePort(): Promise<number> {
+  for (let i = 0; i < 20; i++) {
+    const p = await anyFreePort();
+    if (isFetchablePort(p)) return p;
+  }
+  throw new Error('could not find a usable free port');
 }
 
 function canConnect(port: number): Promise<boolean> {

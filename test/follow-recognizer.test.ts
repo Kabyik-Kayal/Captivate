@@ -3,6 +3,16 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WhisperHttpRecognizer, encodeWav } from '../src/follow/recognizer.js';
 import { whisperSpeedArgs } from '../src/follow/recognizer.js';
+import { BLOCKED_PORTS, isFetchablePort } from '../src/net/ports.js';
+
+/** Listen on an OS-chosen port that fetch accepts (never e.g. 6667, which fetch refuses). */
+async function listenFetchable(server: Server): Promise<void> {
+  for (;;) {
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    if (isFetchablePort((server.address() as AddressInfo).port)) return;
+    await new Promise<void>((ok) => server.close(() => ok()));
+  }
+}
 
 describe('encodeWav', () => {
   it('writes a 16-bit mono RIFF header and little-endian samples', () => {
@@ -54,7 +64,7 @@ describe('WhisperHttpRecognizer', () => {
         res.end(text);
       });
     });
-    await new Promise<void>((ok) => srv!.listen(0, '127.0.0.1', ok));
+    await listenFetchable(srv!);
     return `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   }
 
@@ -105,7 +115,7 @@ describe('WhisperHttpRecognizer', () => {
     srv = createServer(() => {
       /* never answers */
     });
-    await new Promise<void>((ok) => srv!.listen(0, '127.0.0.1', ok));
+    await listenFetchable(srv!);
     const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
     await expect(new WhisperHttpRecognizer(url, 100).transcribe(new Int16Array(16), { language: 'en' })).rejects.toThrow(/timed out/);
     srv.closeAllConnections();
@@ -121,7 +131,7 @@ describe('WhisperHttpRecognizer retry', () => {
       req.resume();
       req.on('end', () => res.end(JSON.stringify({ text: 'ok' })));
     });
-    await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
+    await listenFetchable(s);
     try {
       const r = new WhisperHttpRecognizer(`http://127.0.0.1:${(s.address() as AddressInfo).port}`);
       expect(await r.transcribe(new Int16Array(160), { language: 'en' })).toBe('ok');
@@ -130,6 +140,14 @@ describe('WhisperHttpRecognizer retry', () => {
       s.closeAllConnections();
       await new Promise<void>((ok) => s.close(() => ok()));
     }
+  });
+});
+
+describe('fetchable ports', () => {
+  it('rejects the Fetch bad ports, e.g. the IRC range', () => {
+    for (const p of [6665, 6666, 6667, 6668, 6669, 6000, 5060]) expect(isFetchablePort(p)).toBe(false);
+    expect(isFetchablePort(8080)).toBe(true);
+    expect(BLOCKED_PORTS.size).toBeGreaterThan(70);
   });
 });
 

@@ -165,7 +165,10 @@ render();
 connect({
   onShow(s) {
     show = s;
-    resolveOptions();
+    // Only the language choice depends on the show; keep size/position set with the keys.
+    const p = parseOptions(location.search, s?.production?.locales ?? []);
+    opts.langs = p.langs;
+    opts.drafts = p.drafts;
     render();
   },
   onState(s) {

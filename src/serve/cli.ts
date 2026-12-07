@@ -4,6 +4,7 @@ import type { Diagnostic } from '../diagnostics.js';
 import type { Show } from '../schema.js';
 import { readTimingsIfExists, siblingPath } from './files.js';
 import { describeStartup, type ResumeMode } from './resume.js';
+import { phoneUrl } from '../qr.js';
 import { startServer } from './server.js';
 
 export interface ServeArgs {
@@ -119,6 +120,7 @@ export async function runServe(
   io.out(`Projector:        http://localhost:${server.port}/projector/\n`);
   for (const ip of lanAddresses()) {
     io.out(`LAN address:      http://${ip}:${server.port}/` + (tokenQ ? `   (operator: /operator/${tokenQ})` : '') + '\n');
+    io.out(`Phone:            ${phoneUrl(ip, server.port)}\n`);
   }
   io.out(`State file: ${statePath}\nTimings file: ${timingsPath}\n`);
   io.out(describeStartup(server.startup, server.engine.cueCount) + '\n');

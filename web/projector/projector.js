@@ -104,7 +104,18 @@ function fit() {
   let f = 1;
   const apply = () => (band.style.fontSize = `${base * f}px`);
   apply();
-  const overflows = () => band.scrollWidth > band.clientWidth + 1 || band.scrollHeight > maxH;
+  // Measure the text itself: scrollWidth misses right-aligned text overflowing to the left.
+  const tooWide = () => {
+    const box = band.getBoundingClientRect();
+    for (const node of band.querySelectorAll('.head, .line')) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (r.left < box.left - 1 || r.right > box.right + 1) return true;
+    }
+    return false;
+  };
+  const overflows = () => band.scrollHeight > maxH || tooWide();
   while (overflows() && f > MIN_FIT) {
     f = Math.max(MIN_FIT, f - 0.05);
     apply();

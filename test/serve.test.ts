@@ -295,6 +295,36 @@ describe('server http', () => {
     expect((await fetch(`${base}/nope`, { redirect: 'manual' })).status).toBe(404);
   });
 
+  it('redirects / and HEAD / to /phone/ keeping the query', async () => {
+    const s = await boot();
+    const base = `http://127.0.0.1:${s.port}`;
+    const r = await fetch(`${base}/?lang=bn-IN`, { redirect: 'manual' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe('/phone/?lang=bn-IN');
+    const h = await fetch(`${base}/`, { method: 'HEAD', redirect: 'manual' });
+    expect(h.status).toBe(302);
+    expect(h.headers.get('location')).toBe('/phone/');
+  });
+
+  it('supports single byte ranges on static files', async () => {
+    const s = await boot();
+    const url = `http://127.0.0.1:${s.port}/shared/client.js`;
+    const full = Buffer.from(await (await fetch(url)).arrayBuffer());
+    const whole = await fetch(url);
+    expect(whole.headers.get('accept-ranges')).toBe('bytes');
+    const r = await fetch(url, { headers: { Range: 'bytes=0-9' } });
+    expect(r.status).toBe(206);
+    expect(r.headers.get('content-range')).toBe(`bytes 0-9/${full.length}`);
+    expect(Buffer.from(await r.arrayBuffer()).equals(full.subarray(0, 10))).toBe(true);
+    const open = await fetch(url, { headers: { Range: 'bytes=5-' } });
+    expect(open.status).toBe(206);
+    expect(Buffer.from(await open.arrayBuffer()).equals(full.subarray(5))).toBe(true);
+    const suffix = await fetch(url, { headers: { Range: 'bytes=-4' } });
+    expect(Buffer.from(await suffix.arrayBuffer()).equals(full.subarray(full.length - 4))).toBe(true);
+    expect((await fetch(url, { headers: { Range: `bytes=${full.length + 5}-` } })).status).toBe(416);
+    expect((await fetch(url, { headers: { Range: 'bytes=0-1,3-4' } })).status).toBe(200);
+  });
+
   it.skipIf(!lan)('serves the projector to a non-loopback viewer without a token', async () => {
     if (!lan) return;
     const s = await boot({ host: '0.0.0.0', operatorToken: 'sekret' });

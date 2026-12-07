@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chooseIp, escapeHtml, lobbyCardHtml, parseQrArgs, phoneUrl } from '../src/qr.js';
+import { rankLanAddresses } from '../src/serve/cli.js';
 
 describe('qr helpers', () => {
   it('builds the phone URL from an IP and port', () => {
@@ -49,5 +50,19 @@ describe('qr helpers', () => {
     expect(html).not.toContain('Join Wi-Fi');
     expect(html).not.toContain('<h2>');
     expect(html).toContain('Turn mobile data');
+  });
+});
+
+describe('rankLanAddresses', () => {
+  it('puts virtual adapters and link-local addresses after the real network', () => {
+    const v4 = (address: string, internal = false) => ({ family: 'IPv4', internal, address });
+    const ranked = rankLanAddresses({
+      'vEthernet (WSL)': [v4('172.20.16.1')],
+      'Ethernet 2': [v4('169.254.10.2')],
+      'Loopback Pseudo-Interface 1': [v4('127.0.0.1', true)],
+      VirtualBox: [v4('192.168.56.1')],
+      'Wi-Fi': [v4('192.168.0.23'), { family: 'IPv6', internal: false, address: 'fe80::1' }],
+    });
+    expect(ranked).toEqual(['192.168.0.23', '172.20.16.1', '192.168.56.1', '169.254.10.2']);
   });
 });

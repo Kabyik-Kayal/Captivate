@@ -17,6 +17,7 @@
     "check": "tsx src/bin.ts check",
     "compile": "tsx src/bin.ts compile",
     "serve": "tsx src/bin.ts serve",
+    "qr": "tsx src/bin.ts qr",
     "author": "node tools/author.mjs",
     "soak": "node tools/soak.mjs"
   },

@@ -102,4 +102,28 @@ describe('cli', () => {
     expect(cli('check').code).toBe(2);
     expect(cli('check', 'does-not-exist.cue.txt').code).toBe(2);
   });
+
+  it('qr prints the phone URL and a terminal QR', () => {
+    const r = cli('qr', '--ip', '192.168.7.9', '--port', '9090');
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('http://192.168.7.9:9090/phone/');
+    expect(r.out.trim().split(/\r?\n/).length).toBeGreaterThan(8);
+  });
+
+  it('qr -o writes a lobby card with the show title and Wi-Fi name', () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'qr-')), 'lobby.html');
+    const r = cli('qr', 'shows/sample.cue.txt', '--ip', '192.168.7.9', '--ssid', 'Venue <WiFi>', '-o', out);
+    expect(r.code).toBe(0);
+    const html = readFileSync(out, 'utf8');
+    expect(html).toContain('<svg');
+    expect(html).toContain('Sample show');
+    expect(html).toContain('Venue &lt;WiFi&gt;');
+    expect(html).toContain('http://192.168.7.9:8080/phone/');
+  });
+
+  it('qr exits 2 on bad usage and 1 on a show with errors', () => {
+    expect(cli('qr', '--port', 'nope').code).toBe(2);
+    expect(cli('qr', '--ip', '1.2.3.4', 'test/fixtures/bad.cue.txt').code).toBe(1);
+    expect(cli('qr', '--ip', '1.2.3.4', 'missing.cue.txt').code).toBe(2);
+  });
 });

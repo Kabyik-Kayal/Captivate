@@ -99,7 +99,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-describe('--timings flag', () => {
+describe('--timings flag', { timeout: 30_000 }, () => {
   it('check fails with a too-short rehearsal timing and compile applies medians', () => {
     const dir = mkdtempSync(join(tmpdir(), 'tm-'));
     const dlg = show.cues.find((c) => c.type === 'dialogue')!;

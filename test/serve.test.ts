@@ -279,6 +279,33 @@ describe('server http', () => {
     expect((await fetch(`${base}/operator`, { redirect: 'manual' })).status).toBe(302);
   });
 
+  it('serves /projector/ and redirects /projector keeping the query', async () => {
+    const s = await boot();
+    const base = `http://127.0.0.1:${s.port}`;
+    const page = await fetch(`${base}/projector/`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(await page.text()).toContain('projector.js');
+    expect((await fetch(`${base}/projector/view.js`)).status).toBe(200);
+    const r = await fetch(`${base}/projector?lang=en-IN&scale=1.2`, { redirect: 'manual' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe('/projector/?lang=en-IN&scale=1.2');
+    expect((await fetch(`${base}/shared`, { redirect: 'manual' })).status).toBe(404);
+    expect((await fetch(`${base}/nope`, { redirect: 'manual' })).status).toBe(404);
+  });
+
+  it.skipIf(!lan)('serves the projector to a non-loopback viewer without a token', async () => {
+    if (!lan) return;
+    const s = await boot({ host: '0.0.0.0', operatorToken: 'sekret' });
+    const page = await fetch(`http://${lan}:${s.port}/projector/`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('projector.js');
+    const r = await fetch(`http://${lan}:${s.port}/projector?lang=bn`, { redirect: 'manual' });
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe('/projector/?lang=bn');
+  });
+
   it('serves /health', async () => {
     const s = await boot();
     const c = await client(s);

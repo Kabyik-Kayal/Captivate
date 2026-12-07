@@ -107,6 +107,12 @@ function isOperatorRedirect(pathname: string): boolean {
   return process.platform === 'win32' ? pathname.toLowerCase() === '/operator' : pathname === '/operator';
 }
 
+/** True when `pathname` (without trailing slash) names a directory under root that has an index.html. */
+export function isPageDirectory(root: string, pathname: string): boolean {
+  if (pathname.endsWith('/')) return false;
+  return resolveStatic(root, pathname + '/') !== undefined;
+}
+
 export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const { show } = opts;
   if (show.cues.length === 0) throw new Error('show has no cues');
@@ -191,8 +197,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (gated && !authOf(req, url)) {
       return sendText(res, 403, 'operator console is only available from the booth machine');
     }
-    if (!file && isOperatorRedirect(url.pathname)) {
-      res.writeHead(302, { Location: '/operator/' + url.search, 'Cache-Control': 'no-store' });
+    if (!file && (isOperatorRedirect(url.pathname) || isPageDirectory(webRoot, url.pathname))) {
+      // Directories only resolve with a trailing slash; keep the query (e.g. ?token=, ?lang=).
+      res.writeHead(302, { Location: url.pathname + '/' + url.search, 'Cache-Control': 'no-store' });
       return res.end();
     }
     if (!file) return sendText(res, 404, 'not found');

@@ -15,6 +15,8 @@
     <span class="badge" id="b-black" hidden>BLACKOUT</span>
     <span class="badge" id="b-note" hidden>NOTE</span>
     <span class="badge" id="b-reh" hidden>REHEARSAL</span>
+    <span class="badge" id="b-follow" data-state="off">FOLLOW OFF</span>
+    <span id="meter" title="audio level (L to choose a source)"><i id="meter-bar"></i></span>
   </div>
   <div id="meta"><span id="clients">0 clients</span><span id="clock">--:--:--</span></div>
 </header>
@@ -25,6 +27,7 @@
     <div id="live-body" class="cue"></div>
     <div id="note-banner" hidden></div>
   </section>
+  <div id="heard"><span id="heard-text">heard: -</span><span id="heard-auto"></span></div>
   <section id="next" class="panel">
     <div class="label"><span>NEXT</span><span id="next-pos"></span></div>
     <div id="next-body" class="cue"></div>
@@ -45,6 +48,8 @@
   <span><kbd>/</kbd> search</span>
   <span><kbd>T</kbd> note</span>
   <span><kbd>R</kbd> rehearsal</span>
+  <span><kbd>F</kbd> follow</span>
+  <span><kbd>L</kbd> audio</span>
 </footer>
 
 <div id="search" class="overlay" hidden>
@@ -59,6 +64,19 @@
   <div class="box">
     <input id="note-input" type="text" placeholder="Note shown until next cue (empty Enter clears)" autocomplete="off" maxlength="500">
     <div class="hint">Enter send &middot; Esc cancel</div>
+  </div>
+</div>
+
+<div id="audio-box" class="overlay" hidden>
+  <div class="box">
+    <div class="pick-title">Audio source for speech follow</div>
+    <ul id="audio-choices">
+      <li><button type="button" id="audio-tab"><kbd>1</kbd> Tab or screen audio (e.g. a YouTube tab)</button></li>
+      <li><button type="button" id="audio-mic"><kbd>2</kbd> Microphone</button></li>
+      <li><button type="button" id="audio-stop"><kbd>3</kbd> Stop audio</button></li>
+    </ul>
+    <div id="audio-current" class="hint"></div>
+    <div class="hint">1/2/3 choose &middot; Esc close</div>
   </div>
 </div>
 

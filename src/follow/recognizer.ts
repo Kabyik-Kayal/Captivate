@@ -1,0 +1,152 @@
+import { spawn } from 'node:child_process';
+import { createConnection, createServer } from 'node:net';
+
+export interface Recognizer {
+  /** `pcm` is 16 kHz mono signed 16-bit samples. Resolves with the raw transcript text. */
+  transcribe(pcm: Int16Array, opts: { language: string; prompt?: string }): Promise<string>;
+  close?(): Promise<void>;
+}
+
+/** 16-bit PCM mono RIFF/WAVE container. */
+export function encodeWav(pcm: Int16Array, sampleRate = 16000): Uint8Array {
+  const dataLen = pcm.length * 2;
+  const out = new Uint8Array(44 + dataLen);
+  const v = new DataView(out.buffer);
+  const ascii = (at: number, s: string) => {
+    for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i);
+  };
+  ascii(0, 'RIFF');
+  v.setUint32(4, 36 + dataLen, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); // PCM
+  v.setUint16(22, 1, true); // mono
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * 2, true); // byte rate
+  v.setUint16(32, 2, true); // block align
+  v.setUint16(34, 16, true); // bits per sample
+  ascii(36, 'data');
+  v.setUint32(40, dataLen, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, pcm[i]!, true);
+  return out;
+}
+
+/** Talks to whisper.cpp's `whisper-server` (`POST /inference`). */
+export class WhisperHttpRecognizer implements Recognizer {
+  private readonly base: string;
+
+  constructor(
+    baseUrl: string,
+    private readonly timeoutMs = 8000,
+  ) {
+    this.base = baseUrl.replace(/\/+$/, '');
+  }
+
+  async transcribe(pcm: Int16Array, opts: { language: string; prompt?: string }): Promise<string> {
+    const form = new FormData();
+    form.append('file', new Blob([encodeWav(pcm) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }), 'audio.wav');
+    form.append('response_format', 'json');
+    form.append('temperature', '0.0');
+    form.append('language', opts.language);
+    if (opts.prompt) form.append('prompt', opts.prompt);
+
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), this.timeoutMs);
+    try {
+      const res = await fetch(`${this.base}/inference`, { method: 'POST', body: form, signal: ctl.signal });
+      const body = await res.text();
+      if (res.status !== 200) throw new Error(`whisper server returned ${res.status}: ${body.slice(0, 200)}`);
+      let json: unknown;
+      try {
+        json = JSON.parse(body);
+      } catch {
+        throw new Error(`whisper server returned invalid JSON: ${body.slice(0, 200)}`);
+      }
+      const text = (json as { text?: unknown } | null)?.text;
+      if (typeof text !== 'string') throw new Error('whisper server reply has no "text" string');
+      return text.trim();
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw new Error(`whisper server timed out after ${this.timeoutMs} ms`);
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function freePort(): Promise<number> {
+  return new Promise((ok, fail) => {
+    const s = createServer();
+    s.once('error', fail);
+    s.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      s.close(() => ok(port));
+    });
+  });
+}
+
+function canConnect(port: number): Promise<boolean> {
+  return new Promise((ok) => {
+    const c = createConnection({ port, host: '127.0.0.1' });
+    c.once('connect', () => {
+      c.destroy();
+      ok(true);
+    });
+    c.once('error', () => {
+      c.destroy();
+      ok(false);
+    });
+  });
+}
+
+const ERRORISH = /error|fail|cannot|unable|invalid|abort/i;
+
+/** Start whisper-server on a free local port and wait until it accepts connections. */
+export async function spawnWhisperServer(
+  exe: string,
+  model: string,
+  opts: { port?: number; threads?: number; language?: string; log?: (s: string) => void } = {},
+): Promise<{ url: string; recognizer: WhisperHttpRecognizer; stop(): Promise<void> }> {
+  const port = opts.port ?? (await freePort());
+  const args = ['-m', model, '--host', '127.0.0.1', '--port', String(port)];
+  if (opts.threads) args.push('-t', String(opts.threads));
+  if (opts.language) args.push('-l', opts.language);
+  const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+
+  let exited: string | undefined;
+  let spawnError: Error | undefined;
+  child.once('error', (e) => (spawnError = e));
+  child.once('exit', (code, sig) => (exited = `exit code ${code ?? sig}`));
+  let buf = '';
+  child.stderr?.on('data', (d: Buffer) => {
+    buf += d.toString();
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop() ?? '';
+    for (const l of lines) if (opts.log && ERRORISH.test(l)) opts.log(l);
+  });
+
+  const stop = async (): Promise<void> => {
+    if (exited !== undefined || spawnError) return;
+    await new Promise<void>((done) => {
+      child.once('exit', () => done());
+      child.kill();
+      setTimeout(done, 3000).unref();
+    });
+  };
+
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    if (spawnError) throw new Error(`cannot start ${exe}: ${spawnError.message}`);
+    if (exited !== undefined) throw new Error(`whisper server exited before it was ready (${exited})`);
+    if (await canConnect(port)) break;
+    if (Date.now() > deadline) {
+      await stop();
+      throw new Error('whisper server did not accept connections within 60 s');
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  const url = `http://127.0.0.1:${port}`;
+  return { url, recognizer: new WhisperHttpRecognizer(url), stop };
+}

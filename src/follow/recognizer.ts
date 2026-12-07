@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createConnection, createServer } from 'node:net';
+import { availableParallelism } from 'node:os';
 
 export interface Recognizer {
   /** `pcm` is 16 kHz mono signed 16-bit samples. Resolves with the raw transcript text. */
@@ -101,17 +102,28 @@ function canConnect(port: number): Promise<boolean> {
   });
 }
 
+/**
+ * Latency settings for live following. Whisper always encodes a 30 s context; we only send a
+ * few seconds, so the audio context is cut to the window (50 frames/s plus margin), which made
+ * the encoder ~6x faster on an i5-12400F with the same transcript. Greedy decoding without
+ * temperature fallback avoids slow re-decodes on unclear audio.
+ */
+export function whisperSpeedArgs(opts: { threads?: number; windowSec?: number }): string[] {
+  const threads = opts.threads ?? Math.max(4, Math.min(12, availableParallelism() - 2));
+  const ctx = Math.min(1500, Math.ceil((opts.windowSec ?? 6) * 50) + 100);
+  return ['-t', String(threads), '-ac', String(ctx), '-bs', '1', '-bo', '1', '-nf'];
+}
+
 const ERRORISH = /error|fail|cannot|unable|invalid|abort/i;
 
 /** Start whisper-server on a free local port and wait until it accepts connections. */
 export async function spawnWhisperServer(
   exe: string,
   model: string,
-  opts: { port?: number; threads?: number; language?: string; log?: (s: string) => void } = {},
+  opts: { port?: number; threads?: number; language?: string; windowSec?: number; log?: (s: string) => void } = {},
 ): Promise<{ url: string; recognizer: WhisperHttpRecognizer; stop(): Promise<void> }> {
   const port = opts.port ?? (await freePort());
-  const args = ['-m', model, '--host', '127.0.0.1', '--port', String(port)];
-  if (opts.threads) args.push('-t', String(opts.threads));
+  const args = ['-m', model, '--host', '127.0.0.1', '--port', String(port), ...whisperSpeedArgs(opts)];
   if (opts.language) args.push('-l', opts.language);
   const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 

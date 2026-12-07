@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WhisperHttpRecognizer, encodeWav } from '../src/follow/recognizer.js';
+import { whisperSpeedArgs } from '../src/follow/recognizer.js';
 
 describe('encodeWav', () => {
   it('writes a 16-bit mono RIFF header and little-endian samples', () => {
@@ -102,4 +103,14 @@ describe('WhisperHttpRecognizer', () => {
     await expect(new WhisperHttpRecognizer(url, 100).transcribe(new Int16Array(16), { language: 'en' })).rejects.toThrow(/timed out/);
     srv.closeAllConnections();
   }, 30_000);
+});
+
+describe('whisperSpeedArgs', () => {
+  it('sizes the audio context to the follow window and decodes greedily', () => {
+    expect(whisperSpeedArgs({ threads: 6, windowSec: 6 })).toEqual(['-t', '6', '-ac', '400', '-bs', '1', '-bo', '1', '-nf']);
+    expect(whisperSpeedArgs({ threads: 6, windowSec: 30 })).toContain('1500');
+    const t = Number(whisperSpeedArgs({})[1]);
+    expect(t).toBeGreaterThanOrEqual(4);
+    expect(t).toBeLessThanOrEqual(12);
+  });
 });

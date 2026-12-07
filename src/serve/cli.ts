@@ -221,7 +221,7 @@ export async function runServe(
       }
       io.out('Starting whisper server (loading the model can take a while)...\n');
       try {
-        const w = await spawnWhisperServer(exe, model, { language, log: (l) => io.err(`whisper: ${l}\n`) });
+        const w = await spawnWhisperServer(exe, model, { language, windowSec: args.followWindow, log: (l) => io.err(`whisper: ${l}\n`) });
         followUrl = w.url;
         recognizer = w.recognizer;
         stopWhisper = w.stop;

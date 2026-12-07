@@ -254,18 +254,20 @@ export class Follower {
     this.lowSince = undefined;
   }
 
+  /**
+   * Recognizer hint: the dialogue already spoken (the two matchable cues before `current`),
+   * keeping the last ~220 chars. Never upcoming lines: whisper can leak prompt text into its
+   * output on music or unclear audio, and leaked future lines would trigger false jumps.
+   * Leaked past lines are harmless because the follower never moves backwards.
+   */
   prompt(current: number): string {
     const parts: string[] = [];
-    if (this.texts[current] !== undefined) parts.push(this.texts[current]!);
-    let n = 0;
-    for (let i = current + 1; i < this.texts.length && n < 2; i++) {
+    for (let i = current - 1; i >= 0 && parts.length < 2; i--) {
       const t = this.texts[i];
-      if (t === undefined) continue;
-      parts.push(t);
-      n++;
+      if (t !== undefined) parts.unshift(t);
     }
     const cps = Array.from(parts.join(' '));
-    return cps.length <= 220 ? cps.join('') : cps.slice(0, 220).join('').trimEnd();
+    return cps.length <= 220 ? cps.join('') : cps.slice(cps.length - 220).join('').trimStart();
   }
 
   status(): { status: FollowStatus; confidence: number; lastReason?: FollowReason } {

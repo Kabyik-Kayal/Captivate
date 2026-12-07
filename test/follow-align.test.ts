@@ -278,21 +278,23 @@ describe('Follower rules', () => {
 });
 
 describe('prompt', () => {
-  it('includes the current and next two dialogue cues, at most ~220 chars', () => {
+  it('holds only already-spoken lines (the two before current), never upcoming ones', () => {
     const f = en();
-    const p = f.prompt(1);
-    expect(p).toContain('Have you come only to play with light, Nandini?');
+    expect(f.prompt(0)).toBe('');
+    const p = f.prompt(5);
     expect(p).toContain('I did not come to play.');
     expect(p).toContain('Do not say that.');
+    expect(p).not.toContain('Have you come');
     expect(p).not.toContain('No.');
-    expect(Array.from(p).length).toBeLessThanOrEqual(220);
+    expect(bn().prompt(1)).toContain('প্রদীপটা');
   });
-  it('truncates long text', () => {
+  it('keeps the most recent ~220 chars', () => {
     const show = makeShow();
     const long = 'word '.repeat(60).trim();
-    show.cues[1] = dlg(2, 'RAJA', long, long);
+    show.cues[0] = dlg(1, 'BISHU', long, long);
     const f = new Follower(show, { track: 'bn-IN' });
-    expect(Array.from(f.prompt(1)).length).toBeLessThanOrEqual(220);
-    expect(bn().prompt(0)).toContain('প্রদীপটা');
+    const p = f.prompt(2);
+    expect(Array.from(p).length).toBeLessThanOrEqual(220);
+    expect(p.endsWith('নন্দিনী?')).toBe(true);
   });
 });

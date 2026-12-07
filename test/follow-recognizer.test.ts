@@ -35,7 +35,14 @@ describe('encodeWav', () => {
 
 describe('WhisperHttpRecognizer', () => {
   let srv: Server | undefined;
-  afterEach(() => new Promise<void>((ok) => (srv ? srv.close(() => ok()) : ok())));
+  afterEach(
+    () =>
+      new Promise<void>((ok) => {
+        if (!srv) return ok();
+        srv.close(() => ok());
+        srv.closeAllConnections();
+      }),
+  );
 
   async function serve(handler: (body: Buffer, ct: string, url: string) => [number, string]): Promise<string> {
     srv = createServer((req, res) => {
@@ -103,6 +110,27 @@ describe('WhisperHttpRecognizer', () => {
     await expect(new WhisperHttpRecognizer(url, 100).transcribe(new Int16Array(16), { language: 'en' })).rejects.toThrow(/timed out/);
     srv.closeAllConnections();
   }, 30_000);
+});
+
+describe('WhisperHttpRecognizer retry', () => {
+  it('retries once when the server drops the connection', async () => {
+    let n = 0;
+    const s = createServer((req, res) => {
+      n++;
+      if (n === 1) return req.socket.destroy();
+      req.resume();
+      req.on('end', () => res.end(JSON.stringify({ text: 'ok' })));
+    });
+    await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
+    try {
+      const r = new WhisperHttpRecognizer(`http://127.0.0.1:${(s.address() as AddressInfo).port}`);
+      expect(await r.transcribe(new Int16Array(160), { language: 'en' })).toBe('ok');
+      expect(n).toBe(2);
+    } finally {
+      s.closeAllConnections();
+      await new Promise<void>((ok) => s.close(() => ok()));
+    }
+  });
 });
 
 describe('whisperSpeedArgs', () => {

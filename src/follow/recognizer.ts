@@ -55,7 +55,17 @@ export class WhisperHttpRecognizer implements Recognizer {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), this.timeoutMs);
     try {
-      const res = await fetch(`${this.base}/inference`, { method: 'POST', body: form, signal: ctl.signal });
+      // whisper-server drops idle keep-alive connections after a few seconds, and fetch never
+      // retries a POST on a stale pooled socket. Live following goes quiet during every silence,
+      // so the first request after a pause would fail: retry once on a network error.
+      const post = () => fetch(`${this.base}/inference`, { method: 'POST', body: form, signal: ctl.signal });
+      let res: Response;
+      try {
+        res = await post();
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') throw e;
+        res = await post();
+      }
       const body = await res.text();
       if (res.status !== 200) throw new Error(`whisper server returned ${res.status}: ${body.slice(0, 200)}`);
       let json: unknown;

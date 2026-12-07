@@ -8,6 +8,8 @@ import type { Show } from '../schema.js';
 import { isOperator, tokensEqual } from './auth.js';
 import { Engine, type StateMessage } from './engine.js';
 import { decideStartup, type ResumeMode, type StartupInfo } from './resume.js';
+import { LiveFollow } from '../follow/live.js';
+import type { Recognizer } from '../follow/recognizer.js';
 import { readJsonIfExists, readTimingsIfExists, writeJsonAtomic } from './files.js';
 
 export interface ServerOptions {
@@ -25,6 +27,11 @@ export interface ServerOptions {
   now?: () => number;
   /** Directory holding `operator/`, `shared/` ... Defaults to the repo's `web/`. */
   webRoot?: string;
+  /**
+   * Live speech-following. Operators stream 16 kHz mono Int16 PCM as binary WebSocket messages
+   * and toggle it with `{t:'follow', on}`. Recognised text goes to operator sockets only.
+   */
+  follow?: { track: string; language: string; recognizer: Recognizer; windowSec?: number; intervalMs?: number };
 }
 
 export interface RunningServer {
@@ -178,6 +185,32 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     },
   });
 
+  const sendOperators = (msg: unknown) => {
+    const text = JSON.stringify(msg);
+    for (const [ws, c] of sockets) if (c.operator && ws.readyState === WebSocket.OPEN) ws.send(text);
+  };
+  const live = opts.follow
+    ? new LiveFollow(
+        {
+          show,
+          track: opts.follow.track,
+          language: opts.follow.language,
+          recognizer: opts.follow.recognizer,
+          windowSec: opts.follow.windowSec,
+          intervalMs: opts.follow.intervalMs,
+          now: opts.now,
+        },
+        {
+          current: () => engine.state().cue,
+          goto: (cue) => {
+            engine.apply({ t: 'goto', cue });
+          },
+          onStatus: sendOperators,
+        },
+      )
+    : undefined;
+  live?.start();
+
   const flushState = () => {
     if (!opts.statePath) return;
     try {
@@ -298,20 +331,41 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const reply = (m: unknown) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
         const error = (message: string) => reply({ t: 'error', message });
         if (!client.operator) return error('not authorised: this connection is view-only');
-        if (isBinary) return error('binary messages are not supported');
+        if (isBinary) {
+          if (!live) return error('binary messages are not supported');
+          const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+          const n = buf.length - (buf.length % 2);
+          if (n === 0) return;
+          // Copy so the Int16Array is aligned; samples are little-endian.
+          const pcm = new Int16Array(n / 2);
+          for (let i = 0; i < pcm.length; i++) pcm[i] = buf.readInt16LE(i * 2);
+          live.pushAudio(pcm);
+          return;
+        }
         let msg: unknown;
         try {
           msg = JSON.parse(data.toString());
         } catch {
           return error('malformed JSON');
         }
+        const cmd = (msg as { t?: unknown } | null)?.t;
+        if (cmd === 'follow') {
+          if (!live) return error('speech follow is not configured on this server (start it with --follow)');
+          const on = (msg as { on?: unknown }).on;
+          if (typeof on !== 'boolean') return error('follow needs boolean "on"');
+          live.setEnabled(on);
+          reply(live.info());
+          return;
+        }
         const r = engine.apply(msg);
+        if (r.ok && (cmd === 'next' || cmd === 'prev' || cmd === 'goto')) live?.manual();
         if (!r.ok) return error(r.message);
         // No-op (e.g. next at the last cue): tell only the sender the current truth.
         if (!r.changed) reply(engine.state());
       });
       ws.send(JSON.stringify({ t: 'show', show }));
       ws.send(JSON.stringify(engine.state()));
+      if (live && client.operator) ws.send(JSON.stringify(live.info()));
       broadcastClients();
     });
   });
@@ -342,6 +396,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const close = () =>
     (closing ??= new Promise<void>((done) => {
       clearInterval(heartbeat);
+      live?.stop();
+      void Promise.resolve(opts.follow?.recognizer.close?.()).catch(() => undefined);
       flushState();
       for (const ws of sockets.keys()) ws.close(1001, 'server shutting down');
       const force = setTimeout(() => {

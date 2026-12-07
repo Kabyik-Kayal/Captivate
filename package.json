@@ -17,7 +17,8 @@
     "check": "tsx src/bin.ts check",
     "compile": "tsx src/bin.ts compile",
     "serve": "tsx src/bin.ts serve",
-    "author": "node tools/author.mjs"
+    "author": "node tools/author.mjs",
+    "soak": "node tools/soak.mjs"
   },
   "dependencies": {
     "qrcode": "^1.5.4",

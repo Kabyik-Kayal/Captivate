@@ -18,6 +18,12 @@ const USAGE = `usage:
   captivate serve <show.cue.txt | show.json> [--port 8080] [--host 0.0.0.0] [--operator-token <t>] [--state <path>] [--resume | --fresh]
     (default: resume only if the saved state is under 30 minutes old; --resume always continues, --fresh starts at cue 1;
      resuming anywhere but cue 1 starts in blackout, press B to bring the captions up)
+    [--follow [--whisper-server <exe> --whisper-model <ggml.bin> | --whisper-url <http://host:port>]
+     [--follow-track <locale>] [--follow-lang <code>] [--follow-window <sec>]]
+    (live speech following: the operator console streams audio (L) and moves the cues by itself (F toggles);
+     --whisper-url uses a whisper.cpp whisper-server that is already running, otherwise one is started from
+     --whisper-server/--whisper-model, or from %LOCALAPPDATA%\\Captivate\\whisper when those are omitted;
+     --follow-track defaults to the first locale, --follow-lang to its language prefix, --follow-window to 6)
   captivate align <show.cue.txt | show.json> <whisper.json> [--track <locale>] [--window 6] [--step 1]
     (offline replay of a whisper.cpp -oj transcript against the show; prints each automatic cue move and a summary;
      --track defaults to the first locale, --window and --step are in seconds)

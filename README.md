@@ -6,6 +6,18 @@ Accessible, multilingual surtitles for live theatre. Captivate is a Deaf-first c
 
 v0.1 MVP in progress: cue-script format, show schema and the deterministic caption checker.
 
+## Desktop app
+
+Captivate runs as a Windows desktop app: pick a cue script, start showtime, and open the operator console and projector window from one launcher. It shows a QR code for each LAN address so phones can join.
+
+```
+npm run app         # build and run the app from source
+npm run app:pack    # unpacked app in release/win-unpacked
+npm run app:dist    # Windows installer in release/
+```
+
+The saved cue position and rehearsal timings are kept in the app data folder (`%APPDATA%\captivate\state`), so shows can live on read-only media. The operator console is reachable from this laptop only. Speech follow is still CLI-only (`npm run serve -- --follow`).
+
 ## Principles
 
 1. AI only writes the cue script. Checking and showtime are deterministic and free.

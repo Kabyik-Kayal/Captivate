@@ -1,14 +1,36 @@
+<p align="center"><img src="build/icon.png" alt="Captivate icon: a theatre stage with a caption panel" width="140"></p>
+
 # Captivate
 
 Accessible, multilingual surtitles for live theatre. Captivate is a Deaf-first caption compiler and offline showtime system for live plays. It lets a play reach audiences who don't speak its language, and Deaf and hard-of-hearing (D/HoH) audiences, at every show. It turns a rehearsal script into checked, expressive captions, then runs them at every performance on a laptop, a TV or projector, and (optionally) audience phones over local Wi-Fi. No internet and no app install needed.
 
+## What it does
+
+- **Cue scripts.** A plain-text format for captions: speakers with colours, stage zones (audience left/right), deliveries (whisper, shout, sung), and described sound cues such as `~ [OFFSTAGE_LEFT] iron gate slams`.
+- **Checker.** Every cue is checked before curtain: line length and reading speed per language, 7:1 colour contrast, line wrapping, zones, and more. `npm run check -- shows/sample.cue.txt`.
+- **Authoring.** `npm run author -- <script>` turns a raw play script (`.docx`, `.txt`, `.md`, `.fountain`, `.pdf`) into a draft cue script with headless Claude Code. Translations are written as drafts for a human to approve.
+- **Showtime.** An operator console, a projector view and phone views, all served from the laptop over local Wi-Fi. Phones follow the operator and show a direction bar for off-stage sound.
+- **Speech follow.** Optional: whisper.cpp listens to the stage and the operator console moves the cues by itself. The operator can take over at any time. Recognised text never reaches audience screens.
+- **Desktop app.** A Windows app that wraps all of it in one launcher.
+
 ## Status
 
-v0.1 MVP in progress: cue-script format, show schema and the deterministic caption checker.
+Working end to end: cue-script format and checker, authoring, showtime server and views, speech follow (offline replay and live), and the Windows desktop app. Tested on Windows; the showtime server and CLI are plain Node and should run elsewhere.
+
+## Quick start
+
+Requires Node 22 or later.
+
+```
+npm install
+npm test
+npm run app                                    # desktop app, from source
+npm run serve -- shows/sample.cue.txt          # or the command line: then open http://localhost:8080/operator/
+```
 
 ## Desktop app
 
-Captivate runs as a Windows desktop app: pick a cue script, start showtime, and open the operator console and projector window from one launcher. It shows a QR code for each LAN address so phones can join.
+<p><img src="build/icon.png" alt="" width="64" align="left" hspace="12">Captivate runs as a Windows desktop app: pick a cue script, start showtime, and open the operator console and projector window from one launcher. It shows a QR code for each LAN address so phones can join. The projector window goes full screen on a second display when there is one.</p>
 
 ```
 npm run app         # build and run the app from source
@@ -16,7 +38,23 @@ npm run app:pack    # unpacked app in release/win-unpacked
 npm run app:dist    # Windows installer in release/
 ```
 
-The saved cue position and rehearsal timings are kept in the app data folder (`%APPDATA%\captivate\state`), so shows can live on read-only media. The operator console is reachable from this laptop only. Speech follow is still CLI-only (`npm run serve -- --follow`).
+The saved cue position and rehearsal timings are kept in the app data folder (`%APPDATA%\captivate\state`), so shows can live on read-only media. The operator console is reachable from this laptop only. Speech follow is still CLI-only (`npm run serve -- --follow`). The app icon source is `build/icon.svg`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run check -- <file>` | Check a `.cue.txt` (or compiled `.json`). Exit 0 pass, 1 errors, 2 usage. |
+| `npm run compile -- <in.cue.txt> [-o out.json]` | Compile a cue script to JSON. |
+| `npm run author -- <script> [--name <show>]` | Raw play script to `shows/<name>.cue.txt` via headless Claude Code. |
+| `npm run serve -- <show> [--follow]` | Start showtime. |
+| `npm run qr -- <show> [-o lobby.html]` | Phone URL, QR code and printable lobby card. |
+| `npm run soak -- --url ws://<ip>:8080/ws --clients 20` | Load test with simulated phones. |
+| `npm run transcribe -- <recording>` / `npm run align -- <show> <whisper.json>` | Replay a recording against a show to see whether speech follow would work. |
+
+## Built with Claude
+
+Captivate was built with Claude Code. The repo includes two Claude Code subagents (`script-parser`, `caption-editor`) and hooks that run the checker after every cue-script edit and block finishing while any show has errors (`.claude/`). `CLAUDE.md` holds the caption authoring rules.
 
 ## Principles
 

@@ -30,6 +30,13 @@ function harness(file: string | undefined, info: ProcessInfo | Error) {
 const rec = (pid = 4242) => JSON.stringify({ pid, exe: EXE, startedAt: '2026-01-01T00:00:00Z' });
 
 describe('whisper server pid file', () => {
+
+  it('leaves a server alone while the Captivate that started it is still running', async () => {
+    const h = harness(JSON.stringify({ pid: 4242, exe: EXE, startedAt: '2026-01-01T00:00:00Z', owner: 999999 }), { running: true, exe: EXE });
+    expect(await cleanupLeftoverServer('p', EXE, h.deps)).toBeUndefined();
+    expect(h.killed).toEqual([]);
+    expect(h.removed).toEqual([]);
+  });
   it('lives next to bin and models by default', () => {
     expect(defaultPidFile(join('x', 'whisper', 'models', 'ggml-small.bin'))).toMatch(/whisper[\\/]whisper-server\.pid$/);
   });

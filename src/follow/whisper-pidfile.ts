@@ -6,6 +6,8 @@ export interface PidRecord {
   pid: number;
   exe: string;
   startedAt: string;
+  /** Pid of the Captivate process that started the server; absent in files from older versions. */
+  owner?: number;
 }
 
 /** `exe` is the executable path (or just its file name) when the platform could tell us. */
@@ -25,7 +27,9 @@ export function parsePidRecord(text: string): PidRecord | undefined {
   try {
     const r = JSON.parse(text) as Partial<PidRecord> | null;
     if (r && Number.isInteger(r.pid) && (r.pid as number) > 0 && typeof r.exe === 'string' && typeof r.startedAt === 'string') {
-      return { pid: r.pid as number, exe: r.exe, startedAt: r.startedAt };
+      const rec: PidRecord = { pid: r.pid as number, exe: r.exe, startedAt: r.startedAt };
+      if (Number.isInteger(r.owner) && (r.owner as number) > 0) rec.owner = r.owner as number;
+      return rec;
     }
   } catch {
     /* corrupt */
@@ -105,6 +109,14 @@ export async function cleanupLeftoverServer(pidFile: string, exe: string, deps: 
   if (text === undefined) return undefined;
   const rec = parsePidRecord(text);
   let killed: number | undefined;
+  // A server whose Captivate process is still alive belongs to a running instance: leave it, and its pid file, alone.
+  if (rec?.owner !== undefined && rec.owner !== process.pid) {
+    try {
+      if ((await deps.lookup(rec.owner)).running) return undefined;
+    } catch {
+      /* cannot tell: fall through to the executable check */
+    }
+  }
   if (rec) {
     let info: ProcessInfo = { running: false };
     try {

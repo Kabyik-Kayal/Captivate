@@ -151,7 +151,7 @@ export async function spawnWhisperServer(
   if (opts.language) args.push('-l', opts.language);
   const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 
-  if (child.pid) writePidFile(pidFile, { pid: child.pid, exe, startedAt: new Date().toISOString() });
+  if (child.pid) writePidFile(pidFile, { pid: child.pid, exe, startedAt: new Date().toISOString(), owner: process.pid });
   // Only remove the file while it still names this child: a newer server may have replaced it.
   const removePidFile = () => {
     try {

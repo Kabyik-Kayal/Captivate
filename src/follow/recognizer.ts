@@ -1,9 +1,9 @@
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createConnection, createServer } from 'node:net';
 import { availableParallelism } from 'node:os';
 import { isFetchablePort } from '../net/ports.js';
-import { cleanupLeftoverServer, defaultPidFile, systemCleanupDeps, writePidFile } from './whisper-pidfile.js';
+import { cleanupLeftoverServer, defaultPidFile, parsePidRecord, systemCleanupDeps, writePidFile } from './whisper-pidfile.js';
 
 export interface Recognizer {
   /** `pcm` is 16 kHz mono signed 16-bit samples. Resolves with the raw transcript text. */
@@ -152,8 +152,11 @@ export async function spawnWhisperServer(
   const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 
   if (child.pid) writePidFile(pidFile, { pid: child.pid, exe, startedAt: new Date().toISOString() });
+  // Only remove the file while it still names this child: a newer server may have replaced it.
   const removePidFile = () => {
     try {
+      const rec = parsePidRecord(readFileSync(pidFile, 'utf8'));
+      if (rec && rec.pid !== child.pid) return;
       rmSync(pidFile, { force: true });
     } catch {
       /* ignore */

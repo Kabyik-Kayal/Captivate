@@ -74,6 +74,8 @@ function createLauncher() {
   void launcher.loadFile(join(here, 'launcher', 'index.html'));
   launcher.on('closed', () => {
     launcher = undefined;
+    // Without the launcher there is no way to stop showtime: end it, which also closes its windows.
+    void stopSession();
   });
 }
 

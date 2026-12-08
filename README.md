@@ -38,7 +38,7 @@ npm run app:pack    # unpacked app in release/win-unpacked
 npm run app:dist    # Windows installer in release/
 ```
 
-The saved cue position and rehearsal timings are kept in the app data folder (`%APPDATA%\captivate\state`), so shows can live on read-only media. The operator console is reachable from this laptop only. Speech follow is still CLI-only (`npm run serve -- --follow`). The app icon source is `build/icon.svg`.
+The saved cue position and rehearsal timings are kept in the app data folder (`%APPDATA%\captivate\state`), so shows can live on read-only media. The operator console is reachable from this laptop only. Speech follow is still CLI-only (`npm run serve -- --follow`).
 
 ## Commands
 

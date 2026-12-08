@@ -256,7 +256,7 @@ function runAlign(args: string[], io: Io): number {
     const arg = args[i]!;
     if (arg === '--track') {
       track = args[++i];
-      if (track === undefined) {
+      if (track === undefined || track.startsWith('-')) {
         io.err(USAGE);
         return 2;
       }

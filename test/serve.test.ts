@@ -9,6 +9,7 @@ import { parseCue } from '../src/format/parse-cue.js';
 import { cueFingerprint, emptyTimings } from '../src/timings.js';
 import { readTimingsIfExists } from '../src/serve/files.js';
 import { Engine } from '../src/serve/engine.js';
+import type { Recognizer } from '../src/follow/recognizer.js';
 import { needsOperatorGate, resolveStatic, startServer, type RunningServer } from '../src/serve/server.js';
 
 const show = parseCue(readFileSync('shows/sample.cue.txt', 'utf8')).show;
@@ -22,8 +23,8 @@ class Client {
       this.waiters.splice(0).forEach((w) => w());
     });
   }
-  static async connect(url: string): Promise<Client> {
-    const ws = new WebSocket(url);
+  static async connect(url: string, wsOpts?: WebSocket.ClientOptions): Promise<Client> {
+    const ws = new WebSocket(url, wsOpts);
     const c = new Client(ws);
     await new Promise<void>((ok, fail) => {
       ws.once('open', ok);
@@ -686,5 +687,94 @@ describe('serve command', () => {
     expect(run('serve').status).toBe(2);
     expect(run('serve', 'shows/sample.cue.txt', '--port', 'abc').status).toBe(2);
     expect(run('serve', 'missing.cue.txt').status).toBe(2);
+  });
+});
+
+describe('speech follow', () => {
+  const loudBuf = (sec: number) => {
+    const b = Buffer.alloc(Math.round(sec * 16000) * 2);
+    for (let i = 0; i < b.length / 2; i++) b.writeInt16LE(i % 2 ? 8000 : -8000, i * 2);
+    return b;
+  };
+  const fake = (text: string) => {
+    const calls: number[] = [];
+    let closed = false;
+    const r: Recognizer = {
+      async transcribe(pcm) {
+        calls.push(pcm.length);
+        return text;
+      },
+      async close() {
+        closed = true;
+      },
+    };
+    return { r, calls, isClosed: () => closed };
+  };
+  const followOpts = (r: Recognizer) => ({ track: 'en-IN', language: 'en', recognizer: r, windowSec: 2, intervalMs: 50 });
+
+  it('advances the cue from operator audio and keeps recognised text off audience sockets', async () => {
+    const f = fake('I did not come to play');
+    const s = await boot({ follow: followOpts(f.r) });
+    const op = await client(s);
+    // A foreign Origin makes a loopback socket view-only.
+    const view = await Client.connect(`ws://127.0.0.1:${s.port}/ws`, { headers: { Origin: 'http://evil.example' } });
+    open.push(view);
+    await op.until((m) => m.some((x) => x.t === 'follow'));
+    expect(op.last('follow')).toMatchObject({ on: false, status: 'off' });
+    op.send({ t: 'follow', on: true });
+    const pump = setInterval(() => op.ws.send(loudBuf(1)), 100);
+    try {
+      await view.until((m) => m.some((x) => x.t === 'state' && x.cue >= 2), 6000);
+      await op.until((m) => m.some((x) => x.t === 'state' && x.cue >= 2));
+      await op.until((m) => m.some((x) => x.t === 'follow' && x.heard === 'I did not come to play'));
+    } finally {
+      clearInterval(pump);
+    }
+    expect(f.calls.length).toBeGreaterThan(0);
+    expect(view.of('follow')).toEqual([]);
+    expect(JSON.stringify(view.msgs)).not.toContain('I did not come to play"');
+    expect(s.engine.state().cue).toBeGreaterThanOrEqual(2);
+  }, 30_000);
+
+  it('rejects binary from non-operators and on servers without follow', async () => {
+    const f = fake('');
+    const s = await boot({ follow: followOpts(f.r) });
+    const view = await Client.connect(`ws://127.0.0.1:${s.port}/ws`, { headers: { Origin: 'http://evil.example' } });
+    open.push(view);
+    view.ws.send(loudBuf(0.2));
+    await view.until((m) => m.some((x) => x.t === 'error'));
+    expect(view.last('error').message).toMatch(/view-only/);
+
+    const plain = await boot();
+    const op = await client(plain);
+    op.ws.send(loudBuf(0.2));
+    await op.until((m) => m.some((x) => x.t === 'error'));
+    expect(op.last('error').message).toBe('binary messages are not supported');
+    op.send({ t: 'follow', on: true });
+    await op.until((m) => m.filter((x) => x.t === 'error').length >= 2);
+    expect(op.of('error')[1].message).toMatch(/not configured/);
+    expect(op.of('follow')).toEqual([]);
+  }, 30_000);
+
+  it('manual moves suppress following and the recogniser is closed on shutdown', async () => {
+    const f = fake('I did not come to play');
+    const s = await boot({ follow: followOpts(f.r) });
+    const op = await client(s);
+    op.send({ t: 'follow', on: true });
+    op.send({ t: 'goto', cue: 1 });
+    op.ws.send(loudBuf(1));
+    await op.until((m) => m.some((x) => x.t === 'follow' && x.on));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(s.engine.state().cue).toBe(1);
+    await s.close();
+    expect(f.isClosed()).toBe(true);
+  }, 30_000);
+
+  it('rejects a follow command without a boolean', async () => {
+    const f = fake('');
+    const s = await boot({ follow: followOpts(f.r) });
+    const op = await client(s);
+    op.send({ t: 'follow', on: 'yes' });
+    await op.until((m) => m.some((x) => x.t === 'error'));
   });
 });

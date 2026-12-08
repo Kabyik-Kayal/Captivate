@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { defaultWhisperPaths } from '../src/follow/whisper-paths.js';
+import { parseServeArgs } from '../src/serve/cli.js';
 
 function cli(...args: string[]) {
   const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/bin.ts', ...args], {
@@ -126,4 +128,87 @@ describe('cli', () => {
     expect(cli('qr', '--ip', '1.2.3.4', 'test/fixtures/bad.cue.txt').code).toBe(1);
     expect(cli('qr', '--ip', '1.2.3.4', 'missing.cue.txt').code).toBe(2);
   });
+});
+
+describe('serve --follow', () => {
+  it('parses the follow flags', () => {
+    const a = parseServeArgs([
+      'show.cue.txt', '--follow', '--whisper-server', 'w.exe', '--whisper-model', 'm.bin',
+      '--follow-track', 'en-IN', '--follow-lang', 'en', '--follow-window', '8',
+    ]);
+    expect(a).toMatchObject({
+      show: 'show.cue.txt', follow: true, whisperServer: 'w.exe', whisperModel: 'm.bin',
+      followTrack: 'en-IN', followLang: 'en', followWindow: 8,
+    });
+    expect(parseServeArgs(['s.cue.txt'])).toMatchObject({ follow: false });
+    expect(parseServeArgs(['s.cue.txt', '--follow', '--whisper-url', 'http://127.0.0.1:9000'])).toMatchObject({
+      follow: true, whisperUrl: 'http://127.0.0.1:9000',
+    });
+  });
+
+  it('rejects bad or inconsistent follow flags', () => {
+    expect(parseServeArgs(['s.cue.txt', '--whisper-url', 'http://h:1'])).toMatch(/needs --follow/);
+    expect(parseServeArgs(['s.cue.txt', '--follow-lang', 'bn'])).toMatch(/needs --follow/);
+    expect(parseServeArgs(['s.cue.txt', '--follow', '--whisper-url', 'nope'])).toMatch(/--whisper-url/);
+    expect(parseServeArgs(['s.cue.txt', '--follow', '--whisper-url', 'http://h:1', '--whisper-model', 'm'])).toMatch(/cannot be combined/);
+    expect(parseServeArgs(['s.cue.txt', '--follow', '--follow-window', 'x'])).toMatch(/--follow-window/);
+    expect(parseServeArgs(['s.cue.txt', '--follow', '--whisper-server'])).toMatch(/missing/);
+  });
+
+  it('finds whisper-server.exe up to three levels down and the default model', () => {
+    const base = mkdtempSync(join(tmpdir(), 'lad-'));
+    const root = join(base, 'Captivate', 'whisper');
+    mkdirSync(join(root, 'bin', 'Release', 'x64'), { recursive: true });
+    mkdirSync(join(root, 'models'), { recursive: true });
+    writeFileSync(join(root, 'bin', 'Release', 'x64', 'whisper-server.exe'), '');
+    writeFileSync(join(root, 'models', 'ggml-small.bin'), '');
+    const d = defaultWhisperPaths({ LOCALAPPDATA: base });
+    expect(d.exe).toBe(join(root, 'bin', 'Release', 'x64', 'whisper-server.exe'));
+    expect(d.model).toBe(join(root, 'models', 'ggml-small.bin'));
+    expect(defaultWhisperPaths({})).toEqual({});
+  });
+
+  it('exits 2 with guidance when whisper is not installed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lad-'));
+    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/bin.ts', 'serve', 'shows/sample.cue.txt', '--port', '0', '--follow'], {
+      encoding: 'utf8',
+      env: { ...process.env, LOCALAPPDATA: dir },
+    });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('whisper-server.exe');
+    expect(r.stderr).toContain('--whisper-server');
+    expect(r.stderr).toContain('--whisper-url');
+  }, 30_000);
+
+  it('exits 2 for an unknown follow track', () => {
+    const r = cli('serve', 'shows/sample.cue.txt', '--port', '0', '--follow', '--whisper-url', 'http://127.0.0.1:1', '--follow-track', 'fr-FR');
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('not a locale');
+  }, 30_000);
+
+  it('prints the speech follow line when given a whisper url', async () => {
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', 'src/bin.ts', 'serve', 'shows/sample.cue.txt', '--port', '0', '--host', '127.0.0.1', '--fresh',
+        '--state', join(mkdtempSync(join(tmpdir(), 'st-')), 's.json'), '--follow', '--whisper-url', 'http://127.0.0.1:1'],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    try {
+      const out = await new Promise<string>((ok, fail) => {
+        let buf = '';
+        const t = setTimeout(() => fail(new Error('timeout; got ' + buf)), 20_000);
+        child.stdout.on('data', (d: Buffer) => {
+          buf += d.toString();
+          if (buf.includes('Speech follow:')) {
+            clearTimeout(t);
+            ok(buf);
+          }
+        });
+        child.once('exit', () => fail(new Error('exited; got ' + buf)));
+      });
+      expect(out).toContain('Speech follow: bn-IN/bn via http://127.0.0.1:1 (press F in the operator console to start)');
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
 });

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data:">
+<title>Captivate</title>
+<link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+<main>
+  <h1>Captivate</h1>
+  <p class="sub">Accessible surtitles for live theatre</p>
+
+  <section id="pick">
+    <h2>1. Choose a show</h2>
+    <div class="row">
+      <button id="open">Open cue script…</button>
+      <button id="sample" class="ghost">Use the sample show</button>
+    </div>
+    <p id="file" class="muted">No show selected.</p>
+    <pre id="diag" hidden></pre>
+    <label class="check"><input type="checkbox" id="fresh"> Start from cue 1 (ignore saved position)</label>
+    <button id="start" disabled>Start showtime</button>
+    <p id="error" class="error" role="alert" hidden></p>
+  </section>
+
+  <section id="live" hidden>
+    <h2 id="title"></h2>
+    <p id="startup" class="muted"></p>
+    <div class="row">
+      <button id="operator">Operator console</button>
+      <button id="projector">Projector window</button>
+      <button id="stop" class="ghost danger">Stop showtime</button>
+    </div>
+    <h3>Audience phones</h3>
+    <p class="muted" id="phonehelp"></p>
+    <div id="phones"></div>
+    <pre id="warns" hidden></pre>
+  </section>
+</main>
+<script src="launcher.js"></script>
+</body>
+</html>

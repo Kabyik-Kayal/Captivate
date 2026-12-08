@@ -17,9 +17,14 @@
     "check": "tsx src/bin.ts check",
     "compile": "tsx src/bin.ts compile",
     "serve": "tsx src/bin.ts serve",
+    "transcribe": "tsx src/bin.ts transcribe",
+    "align": "tsx src/bin.ts align",
     "qr": "tsx src/bin.ts qr",
     "author": "node tools/author.mjs",
-    "soak": "node tools/soak.mjs"
+    "soak": "node tools/soak.mjs",
+    "app": "npm run build && electron .",
+    "app:pack": "npm run build && electron-builder --win --dir",
+    "app:dist": "npm run build && electron-builder --win"
   },
   "dependencies": {
     "qrcode": "^1.5.4",
@@ -30,10 +35,37 @@
     "@types/node": "^26.6.11",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.2",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "main": "app/main.mjs",
+  "author": "Captivate",
+  "build": {
+    "appId": "org.captivate.app",
+    "productName": "Captivate",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "app/**",
+      "dist/**",
+      "web/**",
+      "shows/sample.cue.txt",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

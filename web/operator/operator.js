@@ -8,6 +8,8 @@ let state = null;
 let cueSince = Date.now();
 let lastCue = -1;
 let toastTimer = 0;
+/** @type {any} */
+let follow = null;
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -18,6 +20,8 @@ const els = {
   blackoutBar: $('blackout-bar'), toast: $('toast'),
   search: $('search'), searchInput: $('search-input'), searchResults: $('search-results'),
   noteBox: $('note-box'), noteInput: $('note-input'),
+  bFollow: $('b-follow'), meterBar: $('meter-bar'), heardText: $('heard-text'), heardAuto: $('heard-auto'),
+  audioBox: $('audio-box'), audioCurrent: $('audio-current'),
 };
 
 // ---- connection ----------------------------------------------------------
@@ -28,6 +32,7 @@ const conn = connect({
     state = s;
     render();
   },
+  onFollow(info) { follow = info; renderFollow(); },
   onClients(n) { els.clients.textContent = `${n} client${n === 1 ? '' : 's'}`; },
   onError(m) { toast(m); },
   onStatus(up) { els.bDisc.classList.toggle('ok', up); },
@@ -118,6 +123,101 @@ function render() {
   els.noteBanner.textContent = state.note ?? '';
 }
 
+// ---- speech follow -------------------------------------------------------
+// The server only sends `follow` messages to operator sockets, and only when started with --follow.
+function renderFollow() {
+  const f = follow;
+  const status = !f || !f.on ? 'off' : f.status;
+  const kind = status === 'off' ? 'off' : status === 'following' ? 'following' : status === 'error' ? 'error' : 'warn';
+  els.bFollow.dataset.state = kind;
+  els.bFollow.textContent = `FOLLOW ${status.toUpperCase()}`;
+  els.bFollow.title = f?.error ?? '';
+  els.heardText.textContent = `heard: ${f && f.heard ? f.heard : '-'}`;
+  els.heardAuto.textContent = f && f.reason ? `auto: ${f.reason} ${Number(f.moveConfidence ?? 0).toFixed(2)}` : '';
+}
+renderFollow();
+
+// ---- audio source (tab/screen audio or microphone -> 16 kHz PCM over the websocket) ----
+/** @type {{ kind: string, ctx: AudioContext, stream: MediaStream, node: AudioWorkletNode } | null} */
+let audio = null;
+
+function setMeter(v) {
+  els.meterBar.style.width = `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
+}
+
+async function stopAudio() {
+  const a = audio;
+  audio = null;
+  if (!a) { setMeter(0); return; }
+  a.node.port.onmessage = null;
+  a.node.disconnect();
+  for (const t of a.stream.getTracks()) t.stop();
+  await a.ctx.close().catch(() => {});
+  setMeter(0);
+}
+
+async function startAudio(kind) {
+  await stopAudio();
+  let stream;
+  try {
+    if (kind === 'tab') {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      for (const t of stream.getVideoTracks()) { t.stop(); stream.removeTrack(t); }
+      if (stream.getAudioTracks().length === 0) {
+        toast('No audio shared - tick "Share tab audio" in the picker');
+        return;
+      }
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    }
+  } catch (e) {
+    toast(e && e.name === 'NotAllowedError' ? 'Audio permission denied' : `Audio source failed: ${e && e.message ? e.message : e}`);
+    return;
+  }
+  try {
+    const ctx = new AudioContext();
+    await ctx.audioWorklet.addModule('pcm-worklet.js');
+    await ctx.resume();
+    const src = ctx.createMediaStreamSource(stream);
+    // No output and not connected to ctx.destination: nothing is played back (no echo).
+    const node = new AudioWorkletNode(ctx, 'pcm-downsampler', { numberOfInputs: 1, numberOfOutputs: 0 });
+    node.port.onmessage = (ev) => {
+      const frame = new Int16Array(ev.data);
+      let sum = 0;
+      for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+      setMeter(Math.min(1, Math.sqrt(sum / frame.length) / 10000));
+      conn.sendBinary(frame);
+    };
+    src.connect(node);
+    audio = { kind, ctx, stream, node };
+    for (const t of stream.getAudioTracks()) t.addEventListener('ended', () => { if (audio && audio.stream === stream) { toast('Audio source ended'); stopAudio(); } });
+    toast(kind === 'tab' ? 'Streaming tab audio' : 'Streaming microphone');
+  } catch (e) {
+    for (const t of stream.getTracks()) t.stop();
+    toast(`Audio setup failed: ${e && e.message ? e.message : e}`);
+  }
+}
+
+function openAudio() {
+  els.audioCurrent.textContent = audio ? `Now streaming: ${audio.kind === 'tab' ? 'tab or screen audio' : 'microphone'}` : 'No audio source.';
+  els.audioBox.hidden = false;
+  $('audio-tab').focus();
+}
+function closeAudio() {
+  els.audioBox.hidden = true;
+}
+function chooseAudio(kind) {
+  closeAudio();
+  if (kind === 'stop') { stopAudio(); return; }
+  if (!follow) { toast('Speech follow is not available (start the server with --follow, or wait for the connection)'); return; }
+  startAudio(kind);
+}
+$('audio-tab').addEventListener('click', () => chooseAudio('tab'));
+$('audio-mic').addEventListener('click', () => chooseAudio('mic'));
+$('audio-stop').addEventListener('click', () => chooseAudio('stop'));
+
 // ---- clock ---------------------------------------------------------------
 function tick() {
   els.clock.textContent = new Date().toLocaleTimeString('en-GB');
@@ -199,6 +299,14 @@ els.noteInput.addEventListener('keydown', (e) => {
 
 // ---- global keys (ignored while typing in an overlay) ---------------------
 document.addEventListener('keydown', (e) => {
+  if (!els.audioBox.hidden) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeAudio(); }
+    else if (e.key === '1') { e.preventDefault(); chooseAudio('tab'); }
+    else if (e.key === '2') { e.preventDefault(); chooseAudio('mic'); }
+    else if (e.key === '3') { e.preventDefault(); chooseAudio('stop'); }
+    return;
+  }
   if (!els.search.hidden || !els.noteBox.hidden) return;
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -225,6 +333,14 @@ document.addEventListener('keydown', (e) => {
     case 't': case 'T':
       e.preventDefault();
       openNote();
+      break;
+    case 'f': case 'F':
+      e.preventDefault();
+      if (!e.repeat) send({ t: 'follow', on: !(follow && follow.on) });
+      break;
+    case 'l': case 'L':
+      e.preventDefault();
+      openAudio();
       break;
     case 'r': case 'R':
       e.preventDefault();

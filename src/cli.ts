@@ -4,6 +4,8 @@ import { checkShow } from './check/index.js';
 import type { Diagnostic, SourceMap } from './diagnostics.js';
 import { parseCue } from './format/parse-cue.js';
 import type { Show } from './schema.js';
+import { formatMove, formatSummary, parseWhisper, replay } from './follow/replay.js';
+import { parseTranscribeArgs, runTranscribe, systemTranscribeDeps } from './follow/transcribe.js';
 import { runQr } from './qr.js';
 import { runServe } from './serve/cli.js';
 import { timingsReadError } from './serve/files.js';
@@ -17,6 +19,20 @@ const USAGE = `usage:
   captivate serve <show.cue.txt | show.json> [--port 8080] [--host 0.0.0.0] [--operator-token <t>] [--state <path>] [--resume | --fresh]
     (default: resume only if the saved state is under 30 minutes old; --resume always continues, --fresh starts at cue 1;
      resuming anywhere but cue 1 starts in blackout, press B to bring the captions up)
+    [--follow [--whisper-server <exe> --whisper-model <ggml.bin> | --whisper-url <http://host:port>]
+     [--follow-track <locale>] [--follow-lang <code>] [--follow-window <sec>]]
+    (live speech following: the operator console streams audio (L) and moves the cues by itself (F toggles);
+     --whisper-url uses a whisper.cpp whisper-server that is already running, otherwise one is started from
+     --whisper-server/--whisper-model, or from %LOCALAPPDATA%\\Captivate\\whisper when those are omitted;
+     --follow-track defaults to the first locale, --follow-lang to its language prefix, --follow-window to 6)
+  captivate align <show.cue.txt | show.json> <whisper.json> [--track <locale>] [--window 6] [--step 1]
+    (offline replay of a whisper.cpp -oj transcript against the show; prints each automatic cue move and a summary;
+     --track defaults to the first locale, --window and --step are in seconds)
+  captivate transcribe <audio-or-video file> [-o out.json] [--lang bn] [--model <ggml.bin>] [--whisper-cli <exe>] [--show show.cue.txt [--track <locale>]]
+    (converts with ffmpeg and runs whisper-cli with word-level timing; -o defaults to <input>.whisper.json;
+     --lang defaults to the language of the show track (first locale), else bn; with --show it then replays the
+     recording against the show like align, so you can tell whether following would work; --track defaults to
+     the show locale matching --lang; whisper-cli and the model default to %LOCALAPPDATA%\\Captivate\\whisper)
 `;
 
 export interface Io {
@@ -39,7 +55,7 @@ function isJsonPath(path: string): boolean {
   return path.toLowerCase().endsWith('.json');
 }
 
-function loadAndCheck(path: string, source: string, timings?: Timings): Loaded {
+export function loadAndCheck(path: string, source: string, timings?: Timings): Loaded {
   if (isJsonPath(path)) {
     let data: unknown;
     try {
@@ -118,6 +134,23 @@ export function main(argv: string[], io: Io): number | Promise<number> {
       },
       formatDiagnostic,
     );
+  }
+
+  if (command === 'align') return runAlign(rest, io);
+
+  if (command === 'transcribe') {
+    const args = parseTranscribeArgs(rest);
+    if (typeof args === 'string') {
+      io.err(`${args}\n${USAGE}`);
+      return 2;
+    }
+    return runTranscribe(args, io, systemTranscribeDeps(), (path) => {
+      const source = readInput(path, io);
+      if (source === undefined) return { code: 2 };
+      const { show, diagnostics } = loadAndCheck(path, source);
+      if (report(path, diagnostics, io) || !show) return { code: 1 };
+      return { show };
+    });
   }
 
   if (command === 'check') {
@@ -208,4 +241,65 @@ export function main(argv: string[], io: Io): number | Promise<number> {
 
   io.err(USAGE);
   return 2;
+}
+
+function runAlign(args: string[], io: Io): number {
+  const pos: string[] = [];
+  let track: string | undefined;
+  let window = 6;
+  let step = 1;
+  const num = (v: string | undefined): number | undefined => {
+    const n = v === undefined ? NaN : Number(v);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--track') {
+      track = args[++i];
+      if (track === undefined || track.startsWith('-')) {
+        io.err(USAGE);
+        return 2;
+      }
+    } else if (arg === '--window' || arg === '--step') {
+      const n = num(args[++i]);
+      if (n === undefined) {
+        io.err(USAGE);
+        return 2;
+      }
+      if (arg === '--window') window = n;
+      else step = n;
+    } else if (arg.startsWith('-')) {
+      io.err(USAGE);
+      return 2;
+    } else {
+      pos.push(arg);
+    }
+  }
+  if (pos.length !== 2) {
+    io.err(USAGE);
+    return 2;
+  }
+  const [showPath, whisperPath] = pos as [string, string];
+  const source = readInput(showPath, io);
+  if (source === undefined) return 2;
+  const whisperSource = readInput(whisperPath, io);
+  if (whisperSource === undefined) return 2;
+  let segments;
+  try {
+    segments = parseWhisper(JSON.parse(whisperSource));
+  } catch (e) {
+    io.err(`cannot use ${whisperPath}: ${(e as Error).message}\n`);
+    return 2;
+  }
+  const { show, diagnostics } = loadAndCheck(showPath, source);
+  if (report(showPath, diagnostics, io) || !show) return 1;
+  const locale = track ?? show.production.locales[0]!;
+  if (!show.production.locales.includes(locale)) {
+    io.err(`unknown track ${locale}; show locales: ${show.production.locales.join(', ')}\n`);
+    return 2;
+  }
+  const result = replay(show, segments, { track: locale, window, step });
+  for (const m of result.moves) io.out(formatMove(show, m, locale) + '\n');
+  io.out(formatSummary(show, result));
+  return 0;
 }

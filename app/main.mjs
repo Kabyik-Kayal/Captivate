@@ -8,6 +8,7 @@ import { checkShowFile, startSession } from '../dist/app/session.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(here, '..');
 const webRoot = join(appRoot, 'web');
+const iconPath = join(appRoot, 'build', 'icon.png');
 
 /** @type {import('../dist/app/session.js').Session | undefined} */
 let session;
@@ -61,6 +62,7 @@ function createLauncher() {
     minWidth: 560,
     minHeight: 560,
     title: 'Captivate',
+    icon: iconPath,
     backgroundColor: '#0b0b0f',
     autoHideMenuBar: true,
     webPreferences: {
@@ -98,6 +100,7 @@ function openShowWindow(url, { projector }) {
     width: projector ? 1280 : 1200,
     height: projector ? 720 : 800,
     title: projector ? 'Captivate projector' : 'Captivate operator',
+    icon: iconPath,
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },

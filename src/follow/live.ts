@@ -110,6 +110,7 @@ export class LiveFollow {
   setEnabled(on: boolean): void {
     if (on === this.enabled) return;
     this.enabled = on;
+    if (on) this.lastError = undefined;
     if (on) this.follower.manual(this.hooks.current(), this.now(), 0);
     this.dirty = true;
     this.flush(true);

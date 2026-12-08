@@ -1,12 +1,12 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
-import { join } from 'node:path';
 import type { Io } from '../cli.js';
 import type { Diagnostic } from '../diagnostics.js';
 import type { Show } from '../schema.js';
 import { readTimingsIfExists, siblingPath } from './files.js';
 import { describeStartup, type ResumeMode } from './resume.js';
 import { WhisperHttpRecognizer, spawnWhisperServer, type Recognizer } from '../follow/recognizer.js';
+import { defaultWhisperPaths } from '../follow/whisper-paths.js';
 import { phoneUrl } from '../qr.js';
 import { startServer } from './server.js';
 
@@ -91,37 +91,6 @@ export function parseServeArgs(rest: string[]): ServeArgs | string {
     return '--whisper-url cannot be combined with --whisper-server or --whisper-model';
   }
   return out;
-}
-
-/** First file called `name` under `dir`, searching at most `depth` levels down. */
-export function findFile(dir: string, names: string[], depth = 3): string | undefined {
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return undefined;
-  }
-  for (const e of entries) if (e.isFile() && names.includes(e.name.toLowerCase())) return join(dir, e.name);
-  if (depth <= 0) return undefined;
-  for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    const hit = findFile(join(dir, e.name), names, depth - 1);
-    if (hit) return hit;
-  }
-  return undefined;
-}
-
-/** Where `captivate` expects a user-installed whisper.cpp: `%LOCALAPPDATA%\\Captivate\\whisper`. */
-export function defaultWhisperPaths(env: NodeJS.ProcessEnv = process.env): { root?: string; exe?: string; model?: string } {
-  const base = env.LOCALAPPDATA;
-  if (!base) return {};
-  const root = join(base, 'Captivate', 'whisper');
-  const model = join(root, 'models', 'ggml-small.bin');
-  return {
-    root,
-    exe: findFile(join(root, 'bin'), ['whisper-server.exe', 'whisper-server']),
-    model: existsSync(model) ? model : undefined,
-  };
 }
 
 const VIRTUAL_ADAPTER = /vethernet|virtualbox|vmware|vmnet|hyper-v|wsl|docker|vbox|tailscale|zerotier|loopback/i;

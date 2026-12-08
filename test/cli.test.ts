@@ -3,7 +3,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { defaultWhisperPaths, parseServeArgs } from '../src/serve/cli.js';
+import { defaultWhisperPaths } from '../src/follow/whisper-paths.js';
+import { parseServeArgs } from '../src/serve/cli.js';
 
 function cli(...args: string[]) {
   const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/bin.ts', ...args], {

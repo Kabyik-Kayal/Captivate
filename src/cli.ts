@@ -5,6 +5,7 @@ import type { Diagnostic, SourceMap } from './diagnostics.js';
 import { parseCue } from './format/parse-cue.js';
 import type { Show } from './schema.js';
 import { formatMove, formatSummary, parseWhisper, replay } from './follow/replay.js';
+import { parseTranscribeArgs, runTranscribe, systemTranscribeDeps } from './follow/transcribe.js';
 import { runQr } from './qr.js';
 import { runServe } from './serve/cli.js';
 import { timingsReadError } from './serve/files.js';
@@ -27,6 +28,11 @@ const USAGE = `usage:
   captivate align <show.cue.txt | show.json> <whisper.json> [--track <locale>] [--window 6] [--step 1]
     (offline replay of a whisper.cpp -oj transcript against the show; prints each automatic cue move and a summary;
      --track defaults to the first locale, --window and --step are in seconds)
+  captivate transcribe <audio-or-video file> [-o out.json] [--lang bn] [--model <ggml.bin>] [--whisper-cli <exe>] [--show show.cue.txt [--track <locale>]]
+    (converts with ffmpeg and runs whisper-cli with word-level timing; -o defaults to <input>.whisper.json;
+     --lang defaults to the language of the show track (first locale), else bn; with --show it then replays the
+     recording against the show like align, so you can tell whether following would work; --track defaults to
+     the show locale matching --lang; whisper-cli and the model default to %LOCALAPPDATA%\\Captivate\\whisper)
 `;
 
 export interface Io {
@@ -131,6 +137,21 @@ export function main(argv: string[], io: Io): number | Promise<number> {
   }
 
   if (command === 'align') return runAlign(rest, io);
+
+  if (command === 'transcribe') {
+    const args = parseTranscribeArgs(rest);
+    if (typeof args === 'string') {
+      io.err(`${args}\n${USAGE}`);
+      return 2;
+    }
+    return runTranscribe(args, io, systemTranscribeDeps(), (path) => {
+      const source = readInput(path, io);
+      if (source === undefined) return { code: 2 };
+      const { show, diagnostics } = loadAndCheck(path, source);
+      if (report(path, diagnostics, io) || !show) return { code: 1 };
+      return { show };
+    });
+  }
 
   if (command === 'check') {
     let path: string | undefined;

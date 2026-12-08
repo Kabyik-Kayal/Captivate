@@ -47,3 +47,59 @@ Phones connect to the showtime laptop over local Wi-Fi. No internet is needed, b
 6. The card tells the audience: join the Wi-Fi, turn mobile data OFF (phones drop a Wi-Fi network that has no internet), scan the code or type the address, tap to start. Say the same from the stage or in the programme.
 7. Before doors, test with 2 or 3 phones (different brands if possible): captions follow the operator, the direction bar moves, the screen stays on, and switching airplane mode on and off shows "reconnecting…" and then recovers.
 8. During the tech rehearsal run the soak test while the operator calls the show (or let it drive): `npm run soak -- --url ws://<laptop-ip>:8080/ws --clients 20 --minutes 60`. It passes when no client falls behind and p95 latency stays under 300 ms. Use `--drive 5` to press next every 5 seconds yourself (add `--token <t>` if you started `serve` with `--operator-token`).
+
+## Speech following
+
+Captivate can listen to the performance and advance the cues by itself. The captions are always the script text from your cue file; what the speech recogniser hears is shown to the operator only (the "heard:" line in the console) and never reaches the audience. The operator can override at any time: the normal keys always win.
+
+### One-time setup
+
+Speech recognition runs locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Nothing is sent to the internet.
+
+1. Download `whisper-bin-x64.zip` from the official ggml-org/whisper.cpp GitHub releases page and unzip it under `%LOCALAPPDATA%\Captivate\whisper\bin` (so that `whisper-server.exe` and `whisper-cli.exe` are somewhere below that folder, up to three levels down).
+2. Download `ggml-small.bin` from huggingface.co/ggerganov/whisper.cpp and put it in `%LOCALAPPDATA%\Captivate\whisper\models`.
+
+`small` (about 470 MB on disk, about 1 GB of RAM while running) is the recommended size. `ggml-base.bin` is roughly half the size and faster, but mishears much more, especially Bangla. To use another model, pass `--whisper-model <path>` to `serve` or `--model <path>` to `transcribe`.
+
+### Check a recording first
+
+Before relying on it, find out whether following would work on a recording of the play (any audio or video file; needs `ffmpeg` on the PATH):
+
+```
+npm run transcribe -- clip.mp4 --show shows/x.cue.txt
+```
+
+This converts the audio, transcribes it with word timing into `clip.whisper.json`, and replays it against the show, printing each automatic cue move and a summary (cues reached out of the total). Use `--lang en` to follow the show's English track, or `--track <locale>` to pick one. `npm run align -- shows/x.cue.txt clip.whisper.json` replays an existing transcript.
+
+### Run it
+
+```
+npm run serve -- shows/x.cue.txt --follow
+```
+
+Open the operator console, press `L`, and choose **Tab or screen audio** (in the browser's picker tick *Share tab audio*) or **Microphone**. Then press `F` to start following. The badge beside the other badges shows the state:
+
+- `FOLLOW OFF`: not following (press `F`).
+- `FOLLOW IDLE`: listening, but nothing heard yet that matches the script.
+- `FOLLOW FOLLOWING`: the heard speech matches the script and the cues are tracking it.
+- `FOLLOW LOST`: speech was heard but it no longer matches; the cues stay where they are until it matches again.
+- `FOLLOW NO-AUDIO`: no audio is arriving; choose the audio source again with `L`.
+- `FOLLOW ERROR`: the recogniser failed; hover the badge for the reason.
+
+The operator keys (next, previous, jump, blackout) always win over following. If it goes wrong, press `F` to stop it and continue by hand.
+
+### Recording a demo video
+
+To show it working on a video of the play, capture three windows in OBS:
+
+1. A window capture of the browser tab playing the video (mute or turn off the site's own subtitles).
+2. A window capture of the projector page (`/projector/`) with a **Luma Key** filter on that source, which drops its black background so the captions sit over the video.
+3. The operator console in a corner, so viewers can see it is following on its own.
+
+Use the video tab's audio as the console's audio source (`L`, then *Tab or screen audio*).
+
+### Limits
+
+- Bangla recognition with whisper `small` is noticeably weaker than English. Run `transcribe` on a real recording to see how far it gets.
+- It only moves forward through the script and does not jump back by itself; go back with the operator keys.
+- It needs the script: it aligns what it hears with the cues you wrote. It does not transcribe captions for you.

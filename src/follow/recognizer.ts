@@ -1,7 +1,9 @@
+import { rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createConnection, createServer } from 'node:net';
 import { availableParallelism } from 'node:os';
 import { isFetchablePort } from '../net/ports.js';
+import { cleanupLeftoverServer, defaultPidFile, systemCleanupDeps, writePidFile } from './whisper-pidfile.js';
 
 export interface Recognizer {
   /** `pcm` is 16 kHz mono signed 16-bit samples. Resolves with the raw transcript text. */
@@ -140,17 +142,31 @@ const ERRORISH = /error|fail|cannot|unable|invalid|abort/i;
 export async function spawnWhisperServer(
   exe: string,
   model: string,
-  opts: { port?: number; threads?: number; language?: string; windowSec?: number; log?: (s: string) => void } = {},
+  opts: { port?: number; threads?: number; language?: string; windowSec?: number; pidFile?: string; log?: (s: string) => void } = {},
 ): Promise<{ url: string; recognizer: WhisperHttpRecognizer; stop(): Promise<void> }> {
+  const pidFile = opts.pidFile ?? defaultPidFile(model);
+  await cleanupLeftoverServer(pidFile, exe, systemCleanupDeps((s) => opts.log?.(s)));
   const port = opts.port ?? (await freePort());
   const args = ['-m', model, '--host', '127.0.0.1', '--port', String(port), ...whisperSpeedArgs(opts)];
   if (opts.language) args.push('-l', opts.language);
   const child = spawn(exe, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 
+  if (child.pid) writePidFile(pidFile, { pid: child.pid, exe, startedAt: new Date().toISOString() });
+  const removePidFile = () => {
+    try {
+      rmSync(pidFile, { force: true });
+    } catch {
+      /* ignore */
+    }
+  };
+
   let exited: string | undefined;
   let spawnError: Error | undefined;
   child.once('error', (e) => (spawnError = e));
-  child.once('exit', (code, sig) => (exited = `exit code ${code ?? sig}`));
+  child.once('exit', (code, sig) => {
+    exited = `exit code ${code ?? sig}`;
+    removePidFile();
+  });
   let buf = '';
   child.stderr?.on('data', (d: Buffer) => {
     buf += d.toString();
@@ -160,6 +176,7 @@ export async function spawnWhisperServer(
   });
 
   const stop = async (): Promise<void> => {
+    removePidFile();
     if (exited !== undefined || spawnError) return;
     await new Promise<void>((done) => {
       child.once('exit', () => done());

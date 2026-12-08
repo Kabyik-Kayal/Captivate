@@ -49,7 +49,7 @@ function isJsonPath(path: string): boolean {
   return path.toLowerCase().endsWith('.json');
 }
 
-function loadAndCheck(path: string, source: string, timings?: Timings): Loaded {
+export function loadAndCheck(path: string, source: string, timings?: Timings): Loaded {
   if (isJsonPath(path)) {
     let data: unknown;
     try {

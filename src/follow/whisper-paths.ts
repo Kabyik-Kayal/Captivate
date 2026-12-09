@@ -26,6 +26,8 @@ export interface WhisperPaths {
   /** whisper-cli executable. */
   cli?: string;
   model?: string;
+  /** ffmpeg installed by the Captivate installer, if any (otherwise `ffmpeg` is taken from PATH). */
+  ffmpeg?: string;
 }
 
 /** Where `captivate` expects a user-installed whisper.cpp: `%LOCALAPPDATA%\Captivate\whisper`. */
@@ -39,5 +41,6 @@ export function defaultWhisperPaths(env: NodeJS.ProcessEnv = process.env): Whisp
     exe: findFile(join(root, 'bin'), ['whisper-server.exe', 'whisper-server']),
     cli: findFile(join(root, 'bin'), ['whisper-cli.exe', 'whisper-cli']),
     model: existsSync(model) ? model : undefined,
+    ffmpeg: findFile(join(base, 'Captivate', 'ffmpeg'), ['ffmpeg.exe', 'ffmpeg'], 4),
   };
 }

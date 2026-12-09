@@ -167,7 +167,7 @@ export async function runTranscribe(
   const wav = join(dir, 'audio.wav');
   try {
     io.out(`converting ${basename(args.input)}...\n`);
-    const conv = await deps.run('ffmpeg', ffmpegArgs(args.input, wav));
+    const conv = await deps.run(deps.paths.ffmpeg ?? 'ffmpeg', ffmpegArgs(args.input, wav));
     if (conv.spawnError) {
       io.err(
         conv.spawnError.code === 'ENOENT'

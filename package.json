@@ -57,17 +57,29 @@
       "web/**",
       "shows/sample.cue.txt",
       "package.json",
-      "build/icon.png"
+      "build/icon.png",
+      "LICENSE"
     ],
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "artifactName": "Captivate-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
+      "createDesktopShortcut": true,
+      "perMachine": false
     },
-    "icon": "build/icon.png"
-  }
+    "icon": "build/icon.png",
+    "extraResources": [
+      {
+        "from": "build/setup-deps.ps1",
+        "to": "setup-deps.ps1"
+      }
+    ]
+  },
+  "license": "MIT"
 }

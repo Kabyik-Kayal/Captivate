@@ -83,7 +83,7 @@ Or without the desktop app:
 npm run serve -- shows/sample.cue.txt          # then open http://localhost:8080/operator/
 ```
 
-To get a Windows installer: `npm run app:dist` (output in `release/`). `npm run app:pack` builds an unpacked copy in `release/win-unpacked/`.
+To get a Windows installer: `npm run app:dist` (output in `release/`). Ready-made installers are on the [Releases](https://github.com/Kabyik-Kayal/Captivate/releases) page; installing needs internet once, to fetch the speech model. `npm run app:pack` builds an unpacked copy in `release/win-unpacked/`.
 
 ## Using the desktop app
 
@@ -292,8 +292,11 @@ Captivate can listen to the performance and advance the cues by itself. The capt
 
 Speech recognition runs locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Nothing is sent to the internet.
 
-1. Download `whisper-bin-x64.zip` from the official ggml-org/whisper.cpp GitHub releases page and unzip it under `%LOCALAPPDATA%\Captivate\whisper\bin` (so that `whisper-server.exe` and `whisper-cli.exe` are somewhere below that folder, up to three levels down).
-2. Download `ggml-small.bin` from huggingface.co/ggerganov/whisper.cpp and put it in `%LOCALAPPDATA%\Captivate\whisper\models`.
+The Windows installer does this for you: it downloads whisper.cpp and the `small` model (about 475 MB, checksum-verified) into `%LOCALAPPDATA%\Captivate\whisper`, and skips anything already there. Running from source, do it by hand:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build/setup-deps.ps1
+```
 
 `small` (about 470 MB on disk, about 1 GB of RAM while running) is the recommended size. `ggml-base.bin` is roughly half the size and faster, but mishears much more, especially Bangla. To use another model, pass `--whisper-model <path>` to `serve` or `--model <path>` to `transcribe`.
 
@@ -384,3 +387,7 @@ Run `npm test` and `npm run typecheck` before committing. The server is plain No
 ## Built with Claude
 
 Captivate was built with Claude Code. The repo includes two Claude Code subagents (`script-parser`, `caption-editor`) and hooks that run the checker after every cue-script edit and block finishing while any show has errors (`.claude/`). `CLAUDE.md` holds the caption authoring rules. The authoring command drives Claude Code headlessly, and the checker keeps its output honest.
+
+## License
+
+[MIT](LICENSE)

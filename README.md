@@ -292,7 +292,7 @@ Captivate can listen to the performance and advance the cues by itself. The capt
 
 Speech recognition runs locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp). Nothing is sent to the internet.
 
-The Windows installer does this for you: it downloads whisper.cpp and the `small` model (about 475 MB, checksum-verified) into `%LOCALAPPDATA%\Captivate\whisper`, and skips anything already there. Running from source, do it by hand:
+The Windows installer offers this on an "Optional components" page (both ticked by default; a silent `/S` install gets both): speech following (whisper.cpp plus the `small` model, about 475 MB, into `%LOCALAPPDATA%\Captivate\whisper`) and ffmpeg (about 37 MB, into `%LOCALAPPDATA%\Captivate\ffmpeg`, only needed by `transcribe`). Downloads are checksum-verified and anything already there is skipped. Running from source, do it by hand:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build/setup-deps.ps1
@@ -302,7 +302,7 @@ powershell -ExecutionPolicy Bypass -File build/setup-deps.ps1
 
 ### Check a recording first
 
-Before relying on it, find out whether following would work on a recording of the play (any audio or video file; needs `ffmpeg` on the PATH):
+Before relying on it, find out whether following would work on a recording of the play (any audio or video file; needs `ffmpeg`, installed by the installer or on the PATH):
 
 ```
 npm run transcribe -- clip.mp4 --show shows/x.cue.txt
